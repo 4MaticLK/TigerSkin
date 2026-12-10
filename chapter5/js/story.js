@@ -1,0 +1,985 @@
+'use strict';
+/* Chapter 5: Gulansharo. Avtandil comes to the city of flowers dressed as a merchant; Patman, the wife of the chief of
+   the merchants, takes him in and falls in love with him; he kills the Chachnagir who threatened her house; she tells
+   him how Nestan came to her, escaped the king, and was carried off by the Kajis; her sorcerer slave carries letters to
+   Kajeti and back; and Avtandil sails to bring the news to Tariel. Follows Rustaveli's stanzas 1028-1302 (Wardrop's
+   numbering). The night raid on the Chachnagir's palace is the poem's (1087-1095); its sentries, and the fights if
+   they see you, are invented, as are the cutpurse, the tilt-yard and the verse. All dialogue is original English that
+   paraphrases Rustaveli; it does not quote any translation. */
+
+Chapters.define(5, () => {
+
+
+/* ---------- regions ---------- */
+const GULAN_PAL = {
+  grass: ['#b8b07a', '#c8be86', '#a89e6a'], light: '#e4d4a4', dark: '#8a7e52', path: '#ead8b0', pathDark: '#b89a6a',
+  water: '#3a6a8a', waterLight: '#9ac0d0', bank: '#c8a878', shallow: '#7aaab8', sand: '#e8d4a4', sandDark: '#c0a070',
+  tree: ['#3a5a2a', '#4e7034', '#86a04e'], trunk: '#4a3420', rock: '#9a8a78', rockDark: '#6a5c4c',
+  flowers: ['#f2c6c9', '#e86a7a', '#f4e3a0', '#ffffff', '#e86a4a', '#c86ac8'],
+  wall: '#f2dcc4', wallDark: '#d8b890', trimCol: '#d9a441', dome: '#f6ead2', palms: 0.85,
+  tint: 'rgba(255,200,160,0.06)', leaf: '#f2c6c9', leafN: 18, wind: 0.5, mood: 'gulan',
+};
+const GULAN_NIGHT = { ...GULAN_PAL, tint: 'rgba(30,50,120,0.12)', night: 'rgba(6,10,30,0.78)', leaf: 'rgba(0,0,0,0)', leafN: 1, mood: 'night' };
+const DOORS = { patman: [1450, 690], serai: [710, 830], gate: [2025, 790], door: [2025, 1150], landing: [520, 1320] };
+const STONE = { wall: '#7a3430', wallDark: '#3a5a44', trim: '#c8a878' };   // the Chachnagir's red-green stone (1090)
+function gulanSpec(mode) {
+  const night = mode === 'night';
+  const props = [
+    // the king's palace, north
+    { type: 'building', x: 700, y: 70, w: 700, h: 230, domes: [[1050, 185, 90], [850, 185, 45], [1250, 185, 45]] },
+    { type: 'banner', x: 990, y: 320, col: '#1e4a7a' }, { type: 'banner', x: 1110, y: 320, col: '#1e4a7a' },
+    // the caravanserai where he lodges, and Patman's house with its garden
+    { type: 'building', x: 560, y: 600, w: 300, h: 200 },
+    { type: 'building', x: 1250, y: 400, w: 400, h: 260, domes: [[1450, 530, 70]] },
+    { type: 'flowers', x: 1330, y: 740, r: 60 }, { type: 'flowers', x: 1570, y: 740, r: 60 },
+    // houses
+    { type: 'building', x: 1750, y: 540, w: 200, h: 170 }, { type: 'building', x: 2050, y: 500, w: 230, h: 210, domes: [[2165, 605, 50]] },
+    { type: 'building', x: 900, y: 470, w: 220, h: 170 }, { type: 'building', x: 150, y: 700, w: 220, h: 160 },
+    // the bazaar
+    { type: 'tent', x: 950, y: 1050, col: '#c84a3a' }, { type: 'tent', x: 1100, y: 1010, col: '#2f6a6a' }, { type: 'tent', x: 1260, y: 1060, col: '#d9a441' },
+    { type: 'tent', x: 1410, y: 1010, col: '#c84a3a' }, { type: 'tent', x: 1080, y: 1190, col: '#d9a441' }, { type: 'tent', x: 1350, y: 1190, col: '#2f6a6a' },
+    { type: 'fountain', x: 1180, y: 920 },
+    // the tilt-yard, north-west
+    { type: 'banner', x: 200, y: 300, col: '#c86a4a' }, { type: 'banner', x: 500, y: 300, col: '#2f6a6a' }, { type: 'banner', x: 200, y: 560, col: '#2f6a6a' }, { type: 'banner', x: 500, y: 560, col: '#c86a4a' },
+    // Usen's garden by the shore, where the ship ties up (1039-1041)
+    { type: 'pavilion', x: 260, y: 1080, col: '#c86a6a' }, { type: 'flowers', x: 420, y: 1150, r: 80 }, { type: 'flowers', x: 640, y: 1220, r: 70 }, { type: 'flowers', x: 200, y: 1260, r: 70 },
+    { type: 'boat', x: 470, y: 1500, a: 0.05, col: '#4a3020' },
+    // the Chachnagir's palace by the sea, terrace over terrace, in its walled garden
+    { type: 'building', x: 1800, y: 1170, w: 450, h: 190, ...STONE },
+    { type: 'building', x: 1900, y: 1210, w: 250, h: 110, wall: '#3a5a44', wallDark: '#7a3430', trim: '#c8a878' },
+    { type: 'pool', x: 1790, y: 985, w: 120, h: 60 }, { type: 'pavilion', x: 2240, y: 1030, col: '#3a5a44' }, { type: 'pool', x: 2110, y: 1010, w: 90, h: 50 },
+  ];
+  if (night) props.push(
+    { type: 'lantern', x: 1000, y: 780, r: 140 }, { type: 'lantern', x: 1300, y: 780, r: 140 }, { type: 'lantern', x: 1390, y: 700, r: 110 },
+    { type: 'lantern', x: 650, y: 815, r: 110 }, { type: 'lantern', x: 1935, y: 870, r: 110 }, { type: 'lantern', x: 2115, y: 870, r: 110 },
+    { type: 'lantern', x: 1760, y: 960, r: 100 }, { type: 'lantern', x: 2290, y: 960, r: 100 }, { type: 'lantern', x: 1985, y: 1168, r: 70 },
+  );
+  else props.push({ type: 'vista', x: 1150, y: 1390 });
+  return {
+    w: 2400, h: 1700, seed: 181, spawn: night ? [1450, 715, Math.PI / 2] : mode === 'morning' ? [1450, 715, Math.PI / 2] : [430, 1380, -Math.PI / 2], trees: 40,
+    pal: night ? GULAN_NIGHT : GULAN_PAL, onFoot: true, heroLook: mode === 'morning' ? 'avtandil' : null,
+    sand: [{ pts: [[-100, 1420], [800, 1395], [1600, 1415], [2500, 1405]], w: 120 }],
+    water: [{ pts: [[-300, 1690], [800, 1640], [1600, 1665], [2700, 1650]], w: 400 }],
+    paths: [[[430, 1380], [520, 1200], [700, 1000], [900, 860], [1300, 820], [1800, 820], [2400, 820]], [[710, 830], [790, 930]], [[1450, 690], [1450, 820]],
+      [[1050, 300], [1050, 820]], [[350, 430], [700, 700], [790, 930]], [[2025, 820], [2025, 900]]],
+    cliffs: [
+      { pts: [[1700, 900], [1955, 900]], w: 30, wall: true }, { pts: [[2095, 900], [2350, 900]], w: 30, wall: true },
+      { pts: [[2350, 900], [2350, 1400]], w: 30, wall: true }, { pts: [[1700, 1400], [2350, 1400]], w: 30, wall: true },
+      // the west wall has a garden door by the shore at night; by day it is barred
+      ...(night ? [{ pts: [[1700, 900], [1700, 1240]], w: 30, wall: true }, { pts: [[1700, 1350], [1700, 1400]], w: 30, wall: true }] : [{ pts: [[1700, 900], [1700, 1400]], w: 30, wall: true }]),
+    ],
+    clear: [[350, 430, 230], [1180, 1100, 330], [2025, 1050, 380], [1640, 1000, 110], [1640, 1200, 110], [1640, 1380, 90], [1450, 760, 120], [430, 1300, 140], [710, 860, 80]],
+    groves: [[150, 960, 160, 10], [2250, 300, 200, 12], [1550, 1250, 140, 8]],
+    props,
+  };
+}
+const REGIONS = { gulansharo: gulanSpec('day'), gulanNight: gulanSpec('night'), gulanMorning: gulanSpec('morning') };
+
+/* ---------- duels ---------- */
+/* I and II are optional (the cutpurse in the bazaar, a bout at the tilt-yard). III is any sentry of the Chachnagir's who
+   sees you in the night raid; IV is the Chachnagir himself, if the raid was not silent. Balance-tested with
+   tools/duelsim.js. */
+const BASE_AI = { trade: true, parriedT: 0.85, brokenT: 1.25, read: 0.35, wind: [0.45, 0.62], heavyWind: [0.62, 0.85], heavyChance: 0.18, combo: 1, comboChance: 0.45, think: [0.6, 0.95], aggro: 0.66, switch: 0.36, dmg: 11, heavyDmg: 22, reach: 132, speed: 160, compRegen: 5 };
+const DUELS = [
+  {
+    num: 'I', title: 'The Cutpurse', where: 'An alley behind the bazaar of Gulansharo', theme: 'road', bg: 'gulanBazaar', deck: true, hero: { name: 'Avtandil', look: 'avtandilKnife' },
+    lesson: 'A merchant\'s long knife. He is quick and light. Parry the gold glint with {L}, then cut: J high, K low.',
+    kneelLine: 'The cutpurse drops his knife and the purse with it: "Mercy, master! I have children!"',
+    spareLine: 'You give the purse back to the fruit-seller, and let him run.', finishLine: 'You strike him down. The alley is quiet.',
+    foe: { name: 'A cutpurse', look: 'cutpurse', hp: 95, comp: 75, scale: 0.97, ai: { ...BASE_AI, read: 0.3, wind: [0.4, 0.56], heavyChance: 0.12, comboChance: 0.55, think: [0.5, 0.85], aggro: 0.72, dmg: 9, heavyDmg: 18, reach: 124, speed: 185 } },
+  },
+  {
+    num: 'II', title: 'The Tilt-Yard', where: 'The square where the young men of Gulansharo tilt', theme: 'road', bg: 'gulanTilt', spar: true, hero: { name: 'Avtandil', look: 'avtandilSpar' },
+    lesson: 'A friendly bout with sticks. Read his guard, parry the gold glint with {L}, dodge the red with {Space}.',
+    sparLine: 'The champion lowers his stick and bows. "A merchant, they said. Then I am a fishwife."',
+    foe: { name: 'The tilt-yard champion', look: 'tiltChamp', hp: 165, comp: 115, scale: 1.04,
+      ai: { ...BASE_AI, read: 0.45, heavyChance: 0.22, combo: 2, comboChance: 0.5, think: [0.55, 0.9], aggro: 0.68, switch: 0.38, dmg: 12, heavyDmg: 24, speed: 150 } },
+  },
+  {
+    num: 'III', title: 'A Sentry', where: 'The Chachnagir\'s garden, by night', theme: 'night', bg: 'seaPalace', deck: true, hero: { name: 'Avtandil', look: 'avtandilMace' },
+    lesson: 'He has seen you. Silence him before he raises the house: parry with {L}, then strike.',
+    kneelLine: 'The sentry drops his sword: "Do not kill me! I will not cry out!"',
+    spareLine: 'You bind him with his own sash and stop his mouth. He will not cry out.', finishLine: 'He falls without a sound.',
+    foe: { name: 'A sentry', look: 'seaSentry', hp: 100, comp: 80, scale: 1.0, ai: { ...BASE_AI } },
+  },
+  {
+    num: 'IV', title: 'The Chachnagir', where: 'His chamber above the sea', theme: 'night', bg: 'chachChamber', deck: true, noMercy: true, hero: { name: 'Avtandil', look: 'avtandilMace' },
+    lesson: 'He heard his men fall and took up his sword. He is skilled, and angry. Read his guard, parry the gold, dodge the red.',
+    endLine: 'The Chachnagir falls, and does not rise.',
+    foe: { name: 'The Chachnagir', look: 'chachnagir', hp: 140, comp: 100, scale: 1.02,
+      ai: { ...BASE_AI, read: 0.45, wind: [0.42, 0.6], heavyChance: 0.26, combo: 2, comboChance: 0.5, think: [0.55, 0.9], aggro: 0.7, switch: 0.4, dmg: 12, heavyDmg: 24, reach: 136, speed: 165, compRegen: 6 } },
+  },
+];
+
+/* ---------- the verse ---------- */
+const VERSE = {
+  title: 'The nightingale among the crows',
+  sub: 'By the sea, far from home, Avtandil sings of his sun. Four long lines, one rhyme.',
+  lines: ['I had a rose to call my own, the fairest flower that grows;', 'I left her in a far-off land, where the cold west wind blows;'],
+  slots: [
+    { options: ['the market here is very good: I sold a bolt of cloth;', 'and now I sit among the thorns, a crow among the crows;', 'I think tomorrow it will rain; the merchants say it might;'], correct: 1 },
+    { options: ['O sun, have mercy on your slave, who bears what no one knows.', 'I will go home, and sleep till noon, and eat a dish of rice.', 'the sea is blue, the ship is brown, the gardener is old.'], correct: 0 },
+  ],
+  reward: 'The sailors on the quay stopped their work to listen. (+15 max health)',
+};
+
+/* small helpers */
+const avtHp = () => Story.state.maxHp;
+let followT = 0;
+function followers(ids, gap0 = 70) {
+  const p = World.player, dt = Math.min(0.05, World.t - followT); followT = World.t;
+  ids.forEach((id, i) => {
+    const n = World.npc(id); if (!n || !n.visible) return;
+    const lead = i === 0 ? p : World.npc(ids[i - 1]) || p, gap = i === 0 ? gap0 : 46;
+    const d = Math.hypot(lead.x - n.x, lead.y - n.y);
+    if (d > gap) World.moveToward(n, lead.x - Math.cos(lead.ang) * gap * 0.7, lead.y - Math.sin(lead.ang) * gap * 0.7, Math.min(300, d * 2.4), dt);
+    else n.moving = false;
+  });
+}
+const ESCORT = ['ps0', 'ps1', 'ps2', 'ps3', 'ps4', 'ps5'];
+
+/* ---------- the merchants' secret and the city of flowers (stanzas 1028-1053) ---------- */
+function* sceneIntro() {
+  yield act(() => { Fade.a = 1; Fade.to(1); Music.set('calm'); });
+  yield card([{ small: 'Tiger\'s Skin', title: 'Chapter 5: Gulansharo', sub: 'After Shota Rustaveli\'s The Knight in the Panther\'s Skin' }], null);
+  yield card([
+    `The merchants could not do enough for him. "Whatever we have is yours," Usam told him. "Take what you will."`,
+    `"I have myself and my horse," Avtandil said, "and I have treasure enough of my own. Share the corsairs' gold among you. But grant me one thing, and keep it hidden: until the time comes, do not call me a knight. Say I am your chief. I will dress as a merchant and do your bargaining. Keep my secret, by the brotherhood between us."`,
+    `They were glad to: it was the very thing they would have asked of him. They sailed on in fair weather, singing his praises, and gave him a pearl the colour of his teeth.`,
+  ], 'seaOpen');
+  yield ledger('deed', 'Took a merchant\'s dress; Usam\'s caravan swore to keep your secret.');
+  yield* sceneGarden();
+}
+function* sceneGarden() {
+  yield act(() => {
+    Stage.open('gulanGarden', [
+      { id: 'avt', name: 'Avtandil', look: 'avtandilMerchant', x: 500, facing: 1, state: 'stand' },
+      { id: 'usam', name: 'Usam', look: 'usam', x: 300, facing: 1 },
+      { id: 'gar', name: 'The gardener', look: 'gardener', x: 1380, facing: -1 },
+    ], { leaves: 10, leafCol: '#f2c6c9' });
+    Music.set('gulan');
+  });
+  yield card([`He crossed the sea, and they saw a city ringed with gardens, full of flowers of every colour. They moored the ship to the garden's shore with three ropes. Avtandil put on a cloak and sat down on a bench, and the porters came with their money-bags; he bargained like the chief of the caravan, and so hid what he was.`], 'gulanGarden');
+  yield fade(0, 1);
+  yield stageWalk('gar', 760);
+  yield narrate('The gardener of the house whose garden it was came down to the shore, and stared at the stranger\'s face as if it were lightning.');
+  yield say('Avtandil', 'Friend, whose men are you here? What do they call the king who rules this place? And tell me: what goods fetch a high price here, and what goes cheap?');
+  yield say('The gardener', 'You have a face like the sun, sir. I will tell you all I know, and tell it straight.');
+  yield say('The gardener', 'This is the Sea Realm, ten months\' journey across. This is Gulansharo, the city of flowers: everything beautiful comes here, by ships from every sea. Melik Surkhavi rules us, rich and lucky in all he does.');
+  yield say('The gardener', 'An old man grows young here. Feasting, singing, tilting, all year round; flowers in winter as in summer. Merchants buy and sell, win and lose, and a poor man is rich within a month.');
+  const c = yield choose('Avtandil', 'He seems to know everyone.', ['"And whose garden is this?"', '"How does a merchant do business here?"']);
+  if (c === 0) yield say('The gardener', 'I am gardener to Usen, the chief of all the merchants. This is his garden; rest here today.');
+  else yield say('The gardener', 'First you go to Usen, the chief of the merchants; this is his garden. A great merchant shows him his finest goods and gives him gifts; the best is set aside for the king and paid for on the spot. After that you may sell as you please.');
+  yield say('The gardener', 'He is away just now, more is the pity: it is his place to meet such honoured guests. But his wife is at home, the lady Patman: hospitable, kind, not one bit rough. I will tell her you are here. She will send people to bring you into the city by daylight.');
+  yield say('Avtandil', 'Go, then, and do as you think best.');
+  yield stageWalk('gar', 1400);
+  yield card([
+    'The gardener ran, sweating, and told his lady: "I have news: a young man has come, a merchant, the chief of a great caravan. To look at him is like looking at the sun."',
+    'Patman was delighted. She sent ten slaves to meet him, made ready the caravanserai, and had his goods taken into store.',
+  ], 'gulanGarden');
+  yield fade(1, 0.8);
+  yield act(() => { Stage.close(); Story.flag('introDone'); Story.enterRegion('gulansharo'); });
+  yield fade(0, 1);
+  yield narrate('Gulansharo. Go up into the city with Patman\'s slaves, to her house. WASD or the arrow keys to walk; E to talk.');
+}
+const CROWD_LINES = [
+  ['A townswoman', 'Who is he? A merchant? Merchants do not look like that.'],
+  ['A townsman', 'We will stand here and look at him till bedtime, and my wife can say what she likes.'],
+  ['A townswoman', 'My husband has stopped looking at me altogether. I cannot blame him; I have stopped looking at him.'],
+  ['A townsman', 'They say he came in on the Baghdad ship. They say the corsairs met him on the way, and are sorry for it.'],
+];
+
+/* ---------- Patman (stanzas 1054-1058) ---------- */
+function* sceneWelcome() {
+  yield act(() => { Story.flag('welcomed'); for (const id of ESCORT) { const n = World.npc(id); if (n) n.visible = false; } });
+  yield fade(1, 0.8);
+  yield act(() => {
+    Stage.open('patmanHall', [
+      { id: 'avt', name: 'Avtandil', look: 'avtandilMerchant', x: 420, facing: 1 },
+      { id: 'pat', name: 'Patman', look: 'patman', x: 820, facing: -1 },
+      { id: 'ps', name: 'Patman\'s slave', look: 'patmanSlave', x: 1080, facing: -1 },
+    ]);
+    Music.set('court');
+  });
+  yield fade(0, 0.8);
+  yield narrate('Patman, Usen\'s wife, met him at her door, and greeted him gladly; she did not hide her pleasure. They went in and sat down together.');
+  yield narrate('She was good to look at: not young, but lively, dark of skin and round of face, fond of singing-girls and minstrels and wine, and she had gowns and head-dresses beyond counting.');
+  yield say('Patman', 'Welcome, welcome to my house. The gardener said the sun had come ashore; I see he did not lie. Sit, eat, drink. Tonight you are my guest.');
+  const c = yield choose('Avtandil', 'Your gifts are ready.', ['"A small gift from a merchant of Baghdad, lady."', '"The sea brought us safely here. Let your house share our luck."']);
+  yield say('Avtandil', c === 0 ? 'A small gift from a merchant of Baghdad, lady. Your welcome is worth more.' : 'The sea brought us here safe, which it does not always do. Let your house share in our luck.');
+  yield narrate('He gave her beautiful gifts, and everyone who received them said they were worthy. Patman lost nothing by entertaining him. When they had eaten and drunk, he went to his lodging to sleep.');
+  yield fade(1, 0.8);
+  yield act(() => Stage.close());
+  yield fade(0, 0.8);
+  yield narrate('In the morning: lay out your wares at the caravanserai, and set aside the best for the king.');
+}
+function* sceneWares() {
+  yield act(() => Story.flag('waresDone'));
+  yield fade(1, 0.6);
+  yield act(() => {
+    Stage.open('gulanBazaar', [
+      { id: 'avt', name: 'Avtandil', look: 'avtandilMerchant', x: 460, facing: 1 },
+      { id: 'usam', name: 'Usam', look: 'usam', x: 760, facing: -1 },
+      { id: 'mer', name: 'A Baghdad merchant', look: 'bmerchant', x: 920, facing: -1 },
+    ]);
+  });
+  yield fade(0, 0.6);
+  yield narrate('He had all the goods unpacked and shown: silks, gems, bales of every colour.');
+  const c = yield choose('Avtandil', 'The best must go to the king. Which?', ['The pearls and the rubies.', 'The silks, and the coverlets from the corsair ship.']);
+  yield say('Avtandil', c === 0 ? 'The pearls and the rubies for the king; count out the price. The rest, take away and sell as you please.' : 'The silks for the king, and the corsairs\' coverlets with them; count out the price. Sell the rest as you please.');
+  yield say('Avtandil', 'And remember: not a word of who I am.');
+  yield say('Usam', 'Not a word, master. You are our chief, and a very hard bargainer.');
+  yield ledger('deed', `Laid out the caravan's wares in Gulansharo; set aside the ${c === 0 ? 'pearls and rubies' : 'silks'} for the king.`);
+  yield fade(1, 0.6);
+  yield act(() => Stage.close());
+  yield card(['So he lived as a merchant, in a merchant\'s dress, and nothing of his own raiment showed. Sometimes Patman sent for him; sometimes he called on her. They sat together and talked, finely and pleasantly. To be away from him became death to her.'], 'gulanBazaar');
+  yield fade(0, 0.6);
+  yield narrate('The days pass. Call on Patman when you will. The city is yours to wander.');
+}
+
+/* ---------- the letters (stanzas 1059-1074) ---------- */
+function* sceneVisit() {
+  yield act(() => Story.flag('visitDone'));
+  yield fade(1, 0.6);
+  yield act(() => {
+    Stage.open('patmanHall', [
+      { id: 'avt', name: 'Avtandil', look: 'avtandilMerchant', x: 460, facing: 1 },
+      { id: 'pat', name: 'Patman', look: 'patman', x: 760, facing: -1 },
+    ]);
+  });
+  yield fade(0, 0.6);
+  yield say('Patman', 'You have been in Gulansharo a while now, and still you do not laugh. What do you think of us?');
+  const c = yield choose('Avtandil', 'She is watching you closely.', ['"A city of flowers, and a hostess to match it."', '"I am a merchant. I think of prices."']);
+  if (c === 0) yield say('Avtandil', 'A city of flowers, lady, and a hostess to match it.');
+  else yield say('Avtandil', 'I am a merchant, lady. I think of what things cost.');
+  yield say('Patman', c === 0 ? 'Flowers! You have a tongue, merchant. Go on, then, before I make a fool of myself.' : 'And what do I cost, I wonder? Go on, go, before I say something foolish.');
+  yield fade(1, 0.6);
+  yield act(() => Stage.close());
+  yield card([
+    'Love for him had gone into Patman\'s heart, and grew, and burned her like fire. She tried to hide it and could not. She wept.',
+    '"If I tell him, he will be angry, and I shall see him even less. If I do not, I cannot bear it. Let me speak, and live or die. How can a physician cure the one who will not say where it hurts?"',
+  ], 'patmanHall');
+  yield* sceneLetter();
+}
+function* sceneLetter() {
+  yield fade(0, 0.6);
+  yield say('Patman\'s slave', 'Master! Master, wait. My lady sends you this, for your hand alone.');
+  yield card([
+    '"O sun, God made you a sun to give joy; but to those near you, you are a fire, and you burn them. Everyone who looks at you loves you, and faints for you. You are the rose. My own flowers are fading; if your rays do not reach me soon, I shall be scorched quite away."',
+    '"God knows I am afraid to say this. But I have no patience left. If you can help me in any way, help me, before I lose my wits. Until your answer comes, I will bear my life, whether you mean to kill me or to comfort me."',
+  ], 'patmanHall');
+  yield narrate('He read it as he would a letter from a sister.');
+  yield say('Avtandil', 'She does not know my heart. What has the crow to do with the rose? The one I love, how could I set this woman beside her?');
+  yield say('Avtandil', 'And yet... I am a wanderer for one reason only: to find the lost one. This woman keeps open house and sees every traveller who comes from every land. If she loves me, she will tell me all she knows. Whatever the fire costs me, she may be of use. I will know how to pay my debt to her.');
+  yield say('Avtandil', 'No man does anything unless his star allows it. What I want, I have not; what I have, I do not want. Whatever is in the jar, that is what pours out.');
+  const c = yield choose('Avtandil', 'Write your answer.', ['"You wrote first; but the fire burns me more than you. Let us not be parted."', '"I have read your letter. You shall have what you ask; I have no wish to give you pain."']);
+  yield card([c === 0
+    ? '"I have read your letter, written in my praise. You wrote first, but the fire burns me more than it burns you. You want my company; I want yours, unbroken. Since we both wish it, let it be so."'
+    : '"I have read your letter. You shall have what you ask; I have no wish to see you weep. Since you wish it, let it be so."'], 'patmanHall');
+  yield ledger('deed', c === 0 ? 'Answered Patman\'s love-letter warmly, for the sake of what she might know.' : 'Answered Patman\'s love-letter kindly, for the sake of what she might know.');
+  yield narrate('Her joy was more than can be told. Her answer came quickly: "I have wept enough. I shall be alone tonight. Come to me when evening falls."');
+  yield act(() => Story.flag('letterDone'));
+  yield narrate('Evening is some hours off. When you are ready, go back to your lodging at the caravanserai and wait for nightfall.');
+}
+
+/* ---------- the Chachnagir (stanzas 1075-1089) ---------- */
+function* sceneDusk() {
+  yield fade(1, 0.8);
+  yield act(() => {
+    Stage.open('gulanDusk', [
+      { id: 'avt', name: 'Avtandil', look: 'avtandilMerchant', x: 200, facing: 1 },
+      { id: 'sl', name: 'Patman\'s slave', look: 'patmanSlave', x: 1300, facing: -1 },
+    ]);
+    Music.set('night');
+  });
+  yield card(['Twilight was falling when he set out for Patman\'s house.'], 'gulanDusk');
+  yield fade(0, 0.8);
+  yield act(() => { Stage.actor('avt').walkTo = 560; });
+  yield stageWalk('sl', 760);
+  yield say('Patman\'s slave', 'Master, my lady says: do not come tonight. You will find her not ready for you.');
+  yield say('Avtandil', 'What sort of thing is this? I was asked, and I am coming.');
+  yield narrate('It vexed him, and he did not turn back.');
+  yield fade(1, 0.6);
+  yield act(() => {
+    Stage.close();
+    Stage.open('patmanNight', [
+      { id: 'avt', name: 'Avtandil', look: 'avtandilMerchant', x: 380, facing: 1 },
+      { id: 'pat', name: 'Patman', look: 'patman', x: 560, facing: -1 },
+      { id: 'cha', name: 'The Chachnagir', look: 'chachnagir', x: 1400, facing: -1 },
+      { id: 'sw', name: 'His slave', look: 'swordSlave', x: 1540, facing: -1 },
+    ]);
+  });
+  yield fade(0, 0.6);
+  yield narrate('He went in alone. Patman sat troubled; he saw it the moment he entered, but she could not tell him why, for fear, and for wanting to please him. They sat close together, and she leaned to him.');
+  yield act(() => { Stage.actor('cha').walkTo = 940; Stage.actor('sw').walkTo = 1100; });
+  yield wait(1.4);
+  yield narrate('Then a young man stood in the doorway: elegant, finely made. Close behind him came a slave carrying a sword and a shield. He saw Avtandil, and stopped.');
+  yield act(() => { Stage.actor('pat').base = 'grief'; });
+  yield say('The Chachnagir', 'I will not get in your way, woman. But when day breaks, I will make you sorry you had this boy here.');
+  yield say('The Chachnagir', 'You have shamed me. Tomorrow you will learn what that costs: I will make your own children pay for it. If I do not, spit on my beard, and let me run mad in the fields.');
+  yield act(() => { const a = Stage.actor('cha'); a.base = 'gesture'; });
+  yield narrate('He put his hand to his beard, the oath of an angry man, and went out of the door.');
+  yield act(() => { Stage.actor('cha').walkTo = 1500; Stage.actor('sw').walkTo = 1600; });
+  yield wait(1.2);
+  yield narrate('Patman beat her head and tore her cheeks. Her tears ran like a fountain.');
+  yield say('Patman', 'Come, stone me with stones! I have killed my husband, I have killed my little children, I have given our house away to be plundered! I have made an end of myself.');
+  yield say('Avtandil', 'What is it? Why do you weep like this? Who was that, and why did he threaten you? Be calm, and tell me.');
+  yield say('Patman', 'O lion, I am mad with weeping; do not ask me. This is what comes to a chatterer who cannot keep a secret. I told him something I should not, and now he holds it over me.');
+  yield say('Patman', 'Do one of two things. If you can kill that man, go tonight and kill him secretly; so you will save me and all my house, and when you come back I will tell you everything. If not, load your goods tonight and flee from me. If he goes to the court, the king will destroy my whole house, my children with it.');
+  yield act(() => { const a = Stage.actor('avt'); a.look = LOOK.avtandilMace; a.base = 'stand'; sfx('select'); });
+  yield narrate('Avtandil rose, and took up a mace.');
+  const c = yield choose('Avtandil', 'She is waiting.', ['"To ignore this would be shameful. Give me a guide."', '"He is no warrior, and no match for me. Show me the road."']);
+  yield say('Avtandil', c === 0 ? 'To let this pass would shame me. Give me a man to show me the road, truly; I want no other help. Wait for me, and be calm.' : 'I cannot count that man a warrior, or my equal. Give me someone to show me the road, nothing more. Wait here, and be calm.');
+  yield say('Patman', 'Take my slave; he knows the way. And if you kill him... he has my ring. Bring it back to me, I beg you.');
+  yield ledger('oath', 'To Patman: to kill, this night, the man who threatened her house, and bring back her ring.');
+  yield fade(1, 1);
+  yield act(() => { Stage.close(); Story.flag('raid'); Story.state.flags.raidHp = 1; Story.enterRegion('gulanNight'); });
+  yield fade(0, 1);
+  yield narrate('Night. Follow Patman\'s slave to the Chachnagir\'s palace by the sea. The city watch walks the streets: keep to the dark, and hold Shift to creep.');
+}
+
+/* ---------- the night raid (stanzas 1090-1095) ---------- */
+/* The night city remembers safe places you pass (dark, unseen, far from every guard), so that being seen by the
+   city watch sends you back a little, not all the way. The Chachnagir's own sentries do not send you back: they fight. */
+let safeSpots = [], safeT = 0;
+function raidGoal(f) { return !f.atGate ? DOORS.gate : !f.doorDone ? DOORS.door : DOORS.patman; }
+function safeAt(x, y, calm = true) {
+  if (World.isLit(x, y)) return false;
+  return World.npcs.every(n => !n.patrol || !n.visible || (Math.hypot(n.x - x, n.y - y) > 250 && (!calm || (n.alert || 0) < 0.05)));
+}
+function noteSafeSpot(f) {
+  if (World.t - safeT < 0.5) return;
+  safeT = World.t;
+  const p = World.player, goal = raidGoal(f), toGoal = Math.hypot(p.x - goal[0], p.y - goal[1]);
+  const last = safeSpots[safeSpots.length - 1], lastToGoal = last ? Math.hypot(last[0] - goal[0], last[1] - goal[1]) : Infinity;
+  if (toGoal < lastToGoal - 140 && toGoal > 150 && safeAt(p.x, p.y)) safeSpots.push([p.x, p.y, p.ang]);
+}
+function safeReturn(f) {
+  for (let i = safeSpots.length - 1; i >= 0; i--) if (safeAt(safeSpots[i][0], safeSpots[i][1], false)) { safeSpots.length = i + 1; return safeSpots[i]; }
+  safeSpots = [];
+  return f.doorDone ? [1680, 1300, Math.PI] : [DOORS.patman[0], DOORS.patman[1] + 25, Math.PI / 2];
+}
+function calmAll() { for (const n of World.npcs) if (n.patrol) n.alert = 0; World.spotted = null; World.grace = 1.5; }
+function* sceneWatch() {
+  yield act(() => sfx('warn'));
+  yield say('The city watch', 'Who goes there? Show yourself!');
+  yield narrate('You turn back into the dark before he can see your face, and wait for the street to settle.');
+  yield fade(1, 0.5);
+  yield act(() => {
+    const p = World.player, s = safeReturn(Story.state.flags);
+    p.x = s[0]; p.y = s[1]; p.ang = s[2]; p.vx = p.vy = 0;
+    calmAll(); World.snapCam();
+  });
+  yield fade(0, 0.5);
+}
+function* sceneSentry() {
+  const n = World.spotted;
+  yield act(() => { sfx('warn'); World.spotted = null; });
+  yield say('A sentry', 'Who is there? A thief, in my lord\'s garden!');
+  const f = Story.state.flags;
+  const r = yield duel(2, { hpFrac: f.raidHp || 1 });
+  yield act(() => {
+    f.raidHp = Math.min(1, (r.hp || 0.5) + 0.25);
+    f.raidNoisy = true; f.raidFights = (f.raidFights || 0) + 1;
+    if (r.mercy === 'spare') f.raidSpared = (f.raidSpared || 0) + 1;
+    if (n) { n.visible = false; f['down_' + n.id] = true; }
+    calmAll(); World.grace = 2.5;
+  });
+  yield narrate(r.mercy === 'spare' ? 'You leave him bound in the shadow of the wall. Somewhere in the palace a dog barks, and is quiet.' : 'You drag him into the shadow of the wall. Somewhere in the palace a dog barks, and is quiet.');
+}
+function* sceneGate() {
+  yield act(() => { Story.flag('atGate'); World.grace = 3; });
+  yield say('Patman\'s slave', 'That is his palace: red stone and green, terrace over terrace above the sea. He lies upstairs, past the door at the front, or else he sits awake. Two guards lie before his door.');
+  yield say('Patman\'s slave', 'There is a garden door on the west side, by the shore, if the gate is watched. I will wait for you here, in the dark.');
+  yield walk('guide', 1690, 760, 120);
+  yield narrate('Get to the palace door unseen. Hold Shift to creep; stay out of the lamplight and out of the sentries\' sight.');
+}
+function* sceneDoor() {
+  const f = Story.state.flags;
+  yield act(() => Story.flag('doorDone'));
+  yield fade(1, 0.6);
+  yield act(() => {
+    Stage.open('seaPalace', [
+      { id: 'avt', name: 'Avtandil', look: 'avtandilMace', x: 120, facing: 1 },
+      { id: 'g1', name: 'A sentry', look: 'seaSentry', x: 440, facing: 1, state: 'kneel' },
+      { id: 'g2', name: 'A sentry', look: 'seaSentry2', x: 600, facing: -1, state: 'kneel' },
+    ]);
+    Music.set('tense');
+  });
+  yield fade(0, 0.6);
+  yield narrate('Before the door of that unlucky young man two guards lay sleeping. Avtandil stole past without a sound.');
+  yield stageWalk('avt', 520);
+  yield narrate('He put a hand on each one\'s throat.');
+  yield fade(1, 0.25);
+  yield act(() => { sfx('hit'); Stage.actor('g1').base = 'broken'; Stage.actor('g2').base = 'broken'; });
+  yield wait(0.4);
+  yield fade(0, 0.5);
+  yield narrate('Neither of them woke again. Not a sound was heard.');
+  yield fade(1, 0.6);
+  if (f.raidNoisy) {
+    yield act(() => {
+      Stage.close();
+      Stage.open('chachChamber', [
+        { id: 'avt', name: 'Avtandil', look: 'avtandilMace', x: 300, facing: 1 },
+        { id: 'cha', name: 'The Chachnagir', look: 'chachnagir', x: 820, facing: -1, state: 'stand' },
+      ]);
+    });
+    yield fade(0, 0.6);
+    yield narrate('But the noise in the garden had reached the chamber. The Chachnagir was on his feet, his sword in his hand.');
+    yield say('The Chachnagir', 'The merchant, in my house, at night! So she sent you. I heard my men fall. You will not leave this room.');
+    yield act(() => Stage.close());
+    yield duel(3, { hpFrac: f.raidHp || 1 });
+    yield act(() => {
+      Stage.open('chachChamber', [
+        { id: 'avt', name: 'Avtandil', look: 'avtandilMace', x: 560, facing: 1 },
+        { id: 'cha', name: 'The Chachnagir', look: 'chachnagir', x: 760, facing: -1, state: 'broken' },
+      ]);
+    });
+    yield fade(0, 0.6);
+  } else {
+    yield act(() => {
+      Stage.close();
+      Stage.open('chachChamber', [
+        { id: 'avt', name: 'Avtandil', look: 'avtandilMace', x: 120, facing: 1 },
+        { id: 'cha', name: 'The Chachnagir', look: 'chachnagir', x: 300, facing: 1, state: 'kneel' },
+      ]);
+    });
+    yield fade(0, 0.6);
+    yield narrate('The young man lay alone in his chamber, his heart full of anger. He heard nothing.');
+    yield stageWalk('avt', 220);
+    yield narrate('Avtandil gave him no time to rise.');
+    yield fade(1, 0.25);
+    yield act(() => { sfx('hit'); Stage.actor('cha').base = 'broken'; });
+    yield wait(0.5);
+    yield fade(0, 0.5);
+  }
+  yield narrate('He took the ring, finger and all, as Patman had asked, and threw the body from the window into the sea. The sea took him: there is no grave for him anywhere, and no spade to dig one.');
+  yield ledger('deed', f.raidNoisy
+    ? `Killed the Chachnagir in his chamber, sword to mace. ${f.raidFights} sentr${f.raidFights === 1 ? 'y' : 'ies'} saw you on the way${f.raidSpared ? `; you spared ${f.raidSpared}` : ''}.`
+    : 'Killed the Chachnagir in his chamber, unseen and unheard, as the poem tells it.');
+  yield fade(1, 0.8);
+  yield act(() => { Stage.close(); calmAll(); World.grace = 3; const p = World.player; p.x = 2025; p.y = 1095; p.ang = -Math.PI / 2; World.snapCam(); Music.set('night'); });
+  yield fade(0, 0.8);
+  yield narrate('As he had come, so he went away. Go back the way you came, unseen, to Patman\'s house.');
+}
+
+/* ---------- Patman's story (stanzas 1096-1227) ---------- */
+function* sceneReport() {
+  yield act(() => Story.flag('reported'));
+  yield fade(1, 0.8);
+  yield act(() => {
+    Stage.open('patmanNight', [
+      { id: 'avt', name: 'Avtandil', look: 'avtandilMace', x: 420, facing: 1 },
+      { id: 'pat', name: 'Patman', look: 'patman', x: 800, facing: -1, state: 'grief' },
+      { id: 'sl', name: 'Patman\'s slave', look: 'patmanSlave', x: 1060, facing: -1 },
+    ]);
+    Music.set('sad');
+  });
+  yield fade(0, 0.8);
+  yield say('Avtandil', 'I have killed him. He will not see another sunny day. Your slave is my witness: make him swear it before God. Here is the finger with your ring, and my knife is bloody.');
+  yield ledger('deed', 'Kept your word to Patman: the Chachnagir is dead, and you brought back her ring.');
+  yield say('Avtandil', 'Now tell me what you promised. What did that man hold over you? I am burning to know.');
+  yield act(() => { Stage.actor('pat').base = 'kneel'; });
+  yield say('Patman', 'I am not worthy to look at your face. My wounded heart is healed. Usen and I and our children are born again today. O lion, how can we praise you enough? Listen: I will tell you everything from the beginning.');
+  yield act(() => { Stage.actor('pat').base = 'stand'; Stage.actor('avt').look = LOOK.avtandilMerchant; });
+  yield card([
+    '"In this city," Patman said, "no one trades on New Year\'s Day, and no one sets out on a journey. We dress ourselves in our finest, and the king and queen hold a great feast. For ten days the cymbals sound everywhere, and in the square they tilt, and play at ball, and the horses stamp."',
+    '"My husband leads the great merchants, and I lead their wives. That New Year we gave our gifts to the queen, and she gave hers to us, and we came away merry. In the evening I took the ladies into my garden, with minstrels, and I played like a girl."',
+  ], 'patmanTerrace');
+  yield* sceneArrival();
+}
+function* sceneArrival() {
+  yield act(() => {
+    Stage.close();
+    Stage.boatK = 0; Stage.boatTo = 0;
+    Stage.open('patmanTerrace', [
+      { id: 'pat', name: 'Patman', look: 'patman', x: 360, facing: 1 },
+      { id: 'b1', name: 'A boatman', look: 'boatman', x: 960, facing: 1, alpha: 0 },
+      { id: 'b2', name: 'A boatman', look: 'boatman', x: 1140, facing: -1, alpha: 0 },
+      { id: 'nes', name: 'Nestan-Darejan', look: 'nestanCaptive', x: 1050, facing: -1, alpha: 0 },
+      { id: 's1', name: 'Patman\'s slave', look: 'patmanSlave', x: -80, facing: 1 },
+      { id: 's2', name: 'Patman\'s slave', look: 'patmanSlave', x: -160, facing: 1 },
+      { id: 's3', name: 'Patman\'s slave', look: 'patmanSlave', x: -240, facing: 1 },
+      { id: 's4', name: 'Patman\'s slave', look: 'patmanSlave', x: -320, facing: 1 },
+    ], { under: () => { Stage.boatK = lerp(Stage.boatK, Stage.boatTo, 0.012); drawNestanBoat(Stage.boatK); } });
+  });
+  yield fade(0, 0.8);
+  yield narrate('"In the garden there is a mansion high over the sea. While we were drinking there, a sadness came over me for no reason, and the ladies saw it and went away. I was left alone. I opened the window and looked out at the sea."');
+  yield act(() => { Stage.boatTo = 0.45; });
+  yield wait(2.2);
+  yield narrate('"Far out I saw something small on the water: a bird, I thought, or a beast. When it came nearer, it was a boat. Two men in black stood in it, black of face too, and between them showed only a head."');
+  yield act(() => { Stage.boatTo = 1; });
+  yield wait(2.6);
+  yield act(() => { Stage.actor('b1').fadeTo = 1; Stage.actor('b2').fadeTo = 1; });
+  yield narrate('"They beached the boat below my garden, and looked this way and that, to see if anyone was watching. They saw no one. I kept quiet indoors and watched them."');
+  yield act(() => { Stage.actor('nes').fadeTo = 1; });
+  yield wait(0.8);
+  yield narrate('"They took the lid off a chest, and out of it stepped a maiden. On her head was a black veil, and beneath it she wore green. The sun itself would be content to be as lovely. When she turned toward me, light rose on the rocks; I could no more look at her than at the sun."');
+  yield say('Patman', '"I called four of my slaves. \'Do you see what beauty those men hold captive? Go down quietly. If they will sell her, pay whatever they ask. If they will not, take her from them, and bring her to me.\'"');
+  yield act(() => { for (const [id, x] of [['s1', 840], ['s2', 900], ['s3', 1220], ['s4', 1280]]) Stage.actor(id).walkTo = x; });
+  yield wait(3.2);
+  yield narrate('"My slaves bargained; the men in black would not sell. I could see they were angry. I cried from the window: \'Kill them!\'"');
+  yield act(() => { for (const id of ['s1', 's2', 's3', 's4']) Stage.actor(id).base = 'strikeHigh'; sfx('hit'); });
+  yield wait(0.35);
+  yield act(() => { Stage.actor('b1').base = 'broken'; Stage.actor('b2').base = 'broken'; for (const id of ['s1', 's2', 's3', 's4']) Stage.actor(id).base = 'stand'; });
+  yield wait(0.6);
+  yield act(() => { Stage.actor('b1').fadeTo = 0; Stage.actor('b2').fadeTo = 0; });
+  yield narrate('"They seized the two, and killed them, and threw them into the sea, and stood guard over the maiden. I ran down and took her in."');
+  yield act(() => { Stage.actor('pat').walkTo = 940; });
+  yield wait(2.2);
+  yield act(() => { Stage.actor('pat').base = 'heart'; Stage.actor('nes').base = 'grief'; });
+  yield wait(1.0);
+  yield fade(1, 0.8);
+  yield act(() => {
+    Stage.close();
+    Stage.open('patmanNight', [
+      { id: 'avt', name: 'Avtandil', look: 'avtandilMerchant', x: 420, facing: 1, state: 'grief' },
+      { id: 'pat', name: 'Patman', look: 'patman', x: 800, facing: -1, state: 'grief' },
+    ]);
+  });
+  yield fade(0, 0.8);
+  yield narrate('Patman tore her face with her hands, and Avtandil wept too, hot tears. For a while they forgot each other altogether, and wept for her.');
+  const c = yield choose('Avtandil', 'He cannot bear to wait.', ['"Do not stop! Go on, finish it."', '"Who was she? Did she tell you?"']);
+  yield say('Avtandil', c === 0 ? 'Do not stop now. Go on; finish it.' : 'Who was she? Did she tell you anything?');
+  yield act(() => { Stage.actor('avt').base = 'stand'; Stage.actor('pat').base = 'stand'; });
+  yield card([
+    '"I took her to my couch, and kissed her, and loved her," said Patman. "I asked her: \'Tell me who you are, O sun, and where those men were taking you.\' She did not answer. Tears ran from her eyes like a hundred springs."',
+    '"At last she said: \'You are a mother to me, better than a mother. But what use is my story to you? I am a lone wanderer, and an unlucky one. Do not ask me.\' I saw that it was not the time to question the sun."',
+    '"I hid her in a house of my own and told no one, not a living soul. A servant waited on her; I went in to her alone. Day and night she wept. She wanted no bed and no cover: only her veil and a short cloak, and her arm for a pillow. And I have seen every rare thing there is, but I do not know what that veil was made of: as soft as woven cloth, and as firm as forged metal."',
+  ], 'patmanNight');
+  yield* sceneCourt();
+}
+function* sceneCourt() {
+  yield card([
+    '"I could not trust my husband: I was afraid he would tell. But I could not carry it alone. So I made him swear first, a terrible oath, to tell no living soul. Then I showed her to him. He trembled at the light of her. \'If she is a creature of earth,\' he said, \'may God look on me in anger.\'"',
+    '"After a while Usen said he had not paid his respects to the king for two days, and took a tray of pearls and gems to court. I begged him: \'Beware of the drunken courtiers.\' He swore again: \'I will not tell; let swords split my head.\'"',
+  ], 'gulanCourt');
+  yield act(() => {
+    Stage.open('gulanCourt', [
+      { id: 'usen', name: 'Usen', look: 'usen', x: 560, facing: 1, scale: 0.96 },
+      { id: 'king', name: 'King Melik Surkhavi', look: 'surkhavi', x: 900, facing: -1 },
+    ]);
+    Music.set('court');
+  });
+  yield fade(0, 0.6);
+  yield narrate('"He found the king feasting. The king loves him and keeps him company. They drank many great goblets, and filled them again. Now see how hasty and rash a tipsy merchant is."');
+  yield say('King Melik Surkhavi', 'I wonder where you find these gems you give me, Usen. Such pearls, such rubies! By my head, I cannot repay a tenth of them.');
+  yield say('Usen', 'O mighty king, O sun, whatever I have, who gave it me but you? But wait: I have something else for you. A daughter-in-law! A bride for your son, like the sun herself. Then you will thank me.');
+  yield act(() => { Stage.actor('king').base = 'gesture'; });
+  yield narrate('"He broke his oath, the power of religion, and told the king everything. A rose does not suit a crow, nor horns an ass."');
+  yield fade(1, 0.6);
+  yield act(() => Stage.close());
+  yield card([
+    '"I was sitting at home, at peace, when the chief of the king\'s slaves came to my door with sixty slaves behind him. \'The king commands it: bring us the maiden Usen gave him today.\' The sky fell on me. I could not stand, and I could not sit."',
+    '"I went in to her and said: \'Black fate has played me false. The king asks for you.\' She said: \'Sister, do not wonder at it. Fate has always done me evil; it would be a wonder if it did me good.\' She rose without fear, like a panther, like a hero, and asked me only to veil her well."',
+    '"I went to my treasure-house and took out gems and pearls, each worth a city, and tied them round her waist under her clothes. \'They may be of use to you somewhere,\' I said. Then I gave her up to the slaves."',
+    '"The king met her with drums. He seated her beside him and spoke sweetly: \'Who are you? Whose are you?\' She did not answer him. Her heart was elsewhere. \'Either she loves someone,\' said the king, \'or she is a sage who looks on joy and grief alike. My son is away at the war. When he comes home victorious, she will be his bride.\'"',
+    '"They dressed her as a princess, with a crown cut from a single ruby, and set her on a golden couch, with nine eunuchs at the door, and the feast went on and on."',
+  ], 'gulanCourt');
+  yield* sceneEscape();
+}
+function* sceneEscape() {
+  yield card([
+    '"She said to herself: \'What reasonable man kills himself before his death? When trouble comes, that is when one needs one\'s wits.\' She called the eunuchs: \'Your lord is mistaken in me. I am not for your prince; my road goes elsewhere. Kill myself I will, and then your lord will kill you. Better this: take what is round my waist, and let me go.\'"',
+    '"She gave them my pearls and gems, and the ruby crown. They forgot their fear of the king. See what gold does: a crook from the devil\'s root! One gave her his cloak, and they led her out by other doors, for the great hall was full of drunkards."',
+    '"She came to my door and called for me. She would not come in. \'I have bought myself with what you gave me; may God repay you. You cannot hide me now. Give me a horse, quickly, before the king sends riders after me.\' I saddled my best horse, and she rode away, cheerful, not sighing at all. By evening the city was full of searchers; they found nothing."',
+    '"Since then the king and all his household go in mourning. The sun has gone away from us."',
+  ], 'patmanNight');
+  yield act(() => {
+    Stage.open('patmanNight', [
+      { id: 'avt', name: 'Avtandil', look: 'avtandilMerchant', x: 420, facing: 1 },
+      { id: 'pat', name: 'Patman', look: 'patman', x: 800, facing: -1 },
+    ]);
+  });
+  yield fade(0, 0.6);
+  yield say('Patman', 'That young man, the Chachnagir... I loved him, and he loved me. My husband is lean and ill-favoured; he was a gentleman, high at court. Like a fool I told him the whole story, and he threatened to tell the king. Now that he is a corpse, how light I feel! God repay you; I am afraid of nothing now.');
+  yield say('Avtandil', 'Do not be afraid. The books say it: of all enemies the worst is the friend who turns. He is a corpse now. But tell me: since you sent her away, what have you heard of her?');
+  yield act(() => { Stage.actor('pat').base = 'grief'; });
+  yield say('Patman', 'The light that shone on the fields like the sun, they put it out.');
+  yield* sceneKajis();
+}
+function* sceneKajis() {
+  yield card([
+    '"My house and children grew hateful to me. One evening, at sunset, I passed the hostel by the gate, sunk in thought of her. A slave was sitting there with three travellers, eating and drinking and telling stories. \'My story is the best,\' the slave said. \'You sowed millet; I reap pearls.\'"',
+    '"\'I am a slave of the king of the Kajis. He is dead; his sister rears his children, the little boys Rosan and Rodia. She is Dulardukht, and she is like a cliff: she wounds, and no one wounds her. Now she rules Kajeti.\'"',
+    '"\'News came that her sister had died over the sea. Roshak, our chief, said: Why sit at a mourning? Let us go raiding, and come home rich. He took a hundred of us. We broke up many caravans.\'"',
+    '"\'One black night on the plain we saw a great light, as if the sun had come down to earth. We circled it, and a voice called out: I am a messenger from Gulansharo to Kajeti; take care of me. It was a rider with a face like lightning. Roshak saw it was a maiden. She would tell us nothing; she wept, and looked at us like an angry snake. So we took her home, a gift for our queen.\'"',
+  ], 'kajetiRock');
+  yield act(() => { Stage.actor('pat').base = 'stand'; });
+  yield say('Patman', 'I knew every sign of her. My tears stopped. I had two slaves who are sorcerers: by their art they come and go unseen. I sent them to Kajeti. In three days they came back.');
+  yield card([
+    '"\'The queen of the Kajis has her,\' they said. \'Dulardukht was just setting out over the sea to mourn her sister. She has betrothed the maiden to the boy Rosan: When I come home, I will make her my daughter-in-law. She has set her in the castle with one eunuch to wait on her. She took her sorcerers with her, for her road is dangerous, and left her bravest knights at home.\'"',
+    '"\'No enemy has ever taken Kajeti. In the city stands a high rock, and a passage is cut up through it. At the gate of the passage stand ten thousand of her household knights; at each of the three city gates, three thousand. Alone up there sits that star.\'"',
+  ], 'kajetiRock');
+  yield narrate('When Avtandil heard it, he was glad, and showed nothing else. He gave thanks to God.');
+  yield say('Avtandil', 'You are worthy to be loved, Patman: you have told me welcome news. But tell me more of Kajeti. Every Kaji is a demon without flesh, they say. What could demons want with a maiden?');
+  yield say('Patman', 'You are puzzled; I see it. They are not demons. They are men, who trust in steep rocks. They are called Kajis because they are banded together, and skilled in sorcery: they harm everyone, and no one can harm them. Those who go out to fight them come back blinded and shamed.');
+  yield say('Patman', 'They blind their enemies\' eyes. They raise terrible winds and sink ships at sea; they dry up the water and run across it as on land; they make the day dark if they please, and the darkness light. That is why all around call them Kajis. But they are men of flesh, like us.');
+  yield say('Avtandil', 'You have put out my fire. O God, I thank You. You comfort my sorrow; You were, and You are, and no tongue can tell of You. Your mercy has come down on us all at once.');
+  yield ledger('deed', 'Learned from Patman where Nestan is: Kajeti, a castle on a rock, promised to the boy Rosan. Its queen and her sorcerers are away over the sea.');
+  yield fade(1, 1);
+  yield act(() => Stage.close());
+  yield card([
+    'Patman thought of herself again, and burned again. Avtandil kept his secret, and let her love him, for the sake of what she had given him.',
+    'That night she had her wish. But the memory of Tinatin was killing him, and his heart ran off to the wild beasts and ran with them. His tears ran down to mingle with the sea. "Look at me, you lovers," he said to himself. "I have a rose of my own, and here I sit, a nightingale away from her, like a crow on a dung-heap."',
+  ], 'patmanNight');
+  yield act(() => { Story.flag('taleDone'); Story.enterRegion('gulanMorning', [DOORS.serai[0], DOORS.serai[1] + 30, Math.PI / 2]); PORTRAIT.Avtandil = 'avtandil'; });
+  yield card(['Day dawned. He went out to bathe. Patman sent him coats and cloaks and turbans, perfumes and clean shirts: "Wear whatever you like; do not be shy with me." That day he put off the merchant\'s dress and put on a knight\'s raiment, and the lion looked like the sun.'], 'gulanGarden');
+  yield fade(0, 1);
+  yield narrate('Morning. Patman has made a meal and invited you. Go to her house.');
+}
+
+/* ---------- the knight unveiled, and the letters to Kajeti (stanzas 1233-1289) ---------- */
+function* sceneMeal() {
+  yield act(() => Story.flag('mealDone'));
+  yield fade(1, 0.6);
+  yield act(() => {
+    Stage.open('patmanHall', [
+      { id: 'avt', name: 'Avtandil', look: 'avtandil', x: 460, facing: 1 },
+      { id: 'pat', name: 'Patman', look: 'patman', x: 780, facing: -1 },
+    ]);
+    Music.set('gulan');
+  });
+  yield fade(0, 0.6);
+  yield narrate('He came in adorned and cheerful. Patman looked and wondered that he was not in his merchant\'s dress.');
+  yield say('Patman', 'So is better. It is better for those who are mad for you.');
+  yield narrate('He did not answer her; he smiled to himself. "It seems she does not know me yet," he thought.');
+  yield fade(1, 0.6);
+  yield act(() => Stage.close());
+  yield fade(0, 0.6);
+  yield narrate('When they had eaten, he went home to his lodging and slept. Go back to the caravanserai; at evening, send for Patman.');
+}
+function* sceneReveal() {
+  yield act(() => Story.flag('revealed'));
+  yield fade(1, 0.6);
+  yield act(() => {
+    Stage.open('patmanNight', [
+      { id: 'avt', name: 'Avtandil', look: 'avtandil', x: 420, facing: 1 },
+      { id: 'pat', name: 'Patman', look: 'patman', x: 1300, facing: -1 },
+    ]);
+    Music.set('calm');
+  });
+  yield card(['At evening he woke and sent for her: "Come and see me. I am alone, quite alone."'], 'patmanNight');
+  yield fade(0, 0.6);
+  yield stageWalk('pat', 760);
+  yield say('Patman', 'There is no doubt about it: I am killed by the one whose form is like an aloe-tree.');
+  yield say('Avtandil', 'Patman, I know you now: a good friend, faithful and trusty. You will tremble at what I tell you, like someone bitten by a snake. You have not yet heard the truth about me.');
+  const c = yield choose('Avtandil', 'Tell her who you are.', ['"I am no merchant. I am the commander of King Rostevan of Arabia."', '"The one who sent me is a sun. Her I serve; for her I came."']);
+  if (c === 0) {
+    yield say('Avtandil', 'You think me a merchant, the master of a caravan. I am the commander of the great king Rostevan of Arabia, and master of his treasuries and his armies.');
+    yield say('Avtandil', 'He has one daughter, a sun who lights the lands. She it is who burns me. She sent me, and I left my lord to come.');
+  } else {
+    yield say('Avtandil', 'The one who sent me is a sun who lights the lands: the daughter of the great king Rostevan of Arabia. I am his commander. She it is who burns me; for her sake I left my lord.');
+  }
+  yield say('Avtandil', 'And that maiden you had, the one like the sun: I have been over the whole world looking for her. I have seen the one who wanders for her sake. He lies wasting in the wilds, a pale lion.');
+  yield card(['He told her his whole story, and how Tariel had put on the panther\'s skin.'], 'patmanNight');
+  yield ledger('deed', 'Revealed yourself to Patman: Rostevan\'s commander, and Tariel\'s sworn brother.');
+  yield say('Avtandil', 'You are the balm for a man you have never seen. Come, Patman, help me: let us be of use to them. Perhaps those two stars will meet again. Bring me your sorcerer slave. I will send him to Kajeti with all the news we know; she can tell us the truth, and we will do as she chooses.');
+  yield say('Patman', 'Glory to God! What things have happened to me! Today I have heard news as good as eternal life.');
+  yield* sceneSorcerer();
+}
+function* sceneSorcerer() {
+  yield act(() => {
+    Stage.close();
+    Stage.open('patmanNight', [
+      { id: 'avt', name: 'Avtandil', look: 'avtandil', x: 420, facing: 1 },
+      { id: 'pat', name: 'Patman', look: 'patman', x: 700, facing: -1 },
+      { id: 'sor', name: 'The sorcerer slave', look: 'sorcerer', x: 1000, facing: -1 },
+    ]);
+  });
+  yield say('Patman', 'I am sending you to Kajeti; it is a long road. Now your sorcery will be worth something to me. Put out the fire that is burning me: tell that sun how she may be healed.');
+  yield card([
+    'Patman wrote: "O star, sun of the world, who burns all those far from you; eloquent and lovely, crystal and ruby in one! You never told me your story, but I have learned the truth, and my heart is comforted. Comfort Tariel with news of yourself; he has gone mad for you. May you both have your wish: may he be a rose, and you a violet."',
+    '"His sworn brother has come looking for you: Avtandil, a famous knight of Arabia, commander of King Rostevan. Write us news of yourself. Have the Kajis come home? How many warriors are there? Who guards you, and who is their chief? And send some token for the one who loves you."',
+  ], 'patmanNight');
+  const c = yield choose('Avtandil', 'Add your own word to the letter.', ['"Tell her: Tariel lives, and is near."', '"Tell her: the knight who seeks you will not rest."']);
+  yield say('Avtandil', c === 0 ? 'Tell her this from me: Tariel lives, and he is nearer than she thinks.' : 'Tell her this from me: the knight who is seeking her will not rest until she is free.');
+  yield act(() => { const s = Stage.actor('sor'); s.look = { ...LOOK.sorcerer, cloth: '#3a8a4a', clothDark: '#2a6a36' }; sfx('select'); });
+  yield narrate('The sorcerer put on a green mantle, and in that very moment he was lost to sight.');
+  yield act(() => { Stage.actor('sor').fadeTo = 0; });
+  yield wait(1.4);
+  yield ledger('deed', 'Sent Patman\'s sorcerer slave to Kajeti with her letter, and your word to Nestan.');
+  yield fade(1, 0.8);
+  yield act(() => Stage.close());
+  yield card(['He flew over the roofs like an arrow from a swift bow. He came to Kajeti at dusk, and passed the knights at the gates unseen, and went through the castle\'s locked gates as if they stood open.'], 'kajetiRock');
+  yield* sceneTower();
+}
+function* sceneTower() {
+  yield act(() => {
+    Stage.open('kajetiTower', [
+      { id: 'nes', name: 'Nestan-Darejan', look: 'nestanCaptive', x: 380, facing: 1, state: 'grief' },
+      { id: 'sor', name: 'The sorcerer slave', look: 'sorcerer', x: 940, facing: -1, alpha: 0 },
+    ]);
+    Music.set('sad');
+  });
+  yield fade(0, 1);
+  yield act(() => { Stage.actor('sor').fadeTo = 1; });
+  yield wait(1.0);
+  yield act(() => { Stage.actor('nes').base = 'stand'; Stage.actor('nes').facing = 1; });
+  yield narrate('A dark stranger, cloaked, long-haired, stood in her room. She was frightened, and thought he had come to do her harm. Her rose turned to saffron.');
+  yield stageWalk('sor', 720);
+  yield say('The sorcerer slave', 'Do not be afraid of me. I am Patman\'s slave, sent to you; this letter will prove I am not lying. Let your rays come out again, O rose; do not fade so soon.');
+  yield narrate('She marvelled, and opened her eyes wide. She read the letter, sighing, and wet it with her tears.');
+  yield say('Nestan-Darejan', 'Tell me: who is seeking me? Who even knows that I am alive?');
+  yield say('The sorcerer slave', 'I can only tell you what I know. Since you went away, my lady\'s tears have not stopped. Now a knight has come, fair of face, with a hero\'s arm: he is seeking you. She told him everything. They begged me to hurry.');
+  yield say('Nestan-Darejan', 'I believe you. How else could Patman know who it was I was taken from? Somewhere he is alive, the one who burns me. I will write to her. And you, tell her how my heart is boiling.');
+  yield card([
+    'She wrote to Patman: "Mother, better than a mother! See what the world has done to me. You saved me from two sorcerers; now the whole might of the Kajis holds me here. A whole kingdom, many thousand heroes, guard one woman. Their queen has not come home, nor have the Kajis yet; but countless hosts keep watch, and bravely."',
+    '"Whoever has come looking for me wears himself out for nothing. I beg you: write to my beloved, and ask him to have pity on me, and not to come. It is enough, what I suffer. Do not kill me with something worse: to see him dead. No one can help me; that is no idle talk. Here is the token you asked for: a strip cut from the veil he gave me. It is black, like my fate."',
+  ], 'kajetiTower');
+  yield act(() => { Stage.actor('nes').base = 'grief'; });
+  yield card([
+    'Then, weeping, she wrote to Tariel: "My own: this letter is the work of my hands. My pen is my own body, steeped in gall; for paper I fasten your heart to mine. Heart, sad heart: you are bound; do not loosen yourself."',
+    '"See what the world does. However much light shines, for me it is darkness. Until now I did not think you were alive. Now I have heard, and I thank the Creator, and all my old grief I count as joy. Think of me as one lost to you. I sit nursing the love I planted."',
+    '"I sit in a castle so high the eyes can hardly see the ground. The way in is a passage, with guards over it day and night. Do not think they are like other warriors. Do not kill me with a sorrow worse than this one. Since I am parted from you, give me up, with a heart harder than rock."',
+    '"But, beloved: could there ever be anyone else for me? By your life, your moon will fall to no one but you, though three suns should rise. The great rocks are close to me here. I would throw myself down, and give my soul to you; perhaps heaven would give me wings."',
+    '"Go to India; help my father, who is hard pressed by his enemies. Comfort him. And think of me, weeping for you. Here is the token: a strip from the veil that was yours. It is all that is left me of that great hope. The wheel of the seven heavens has turned against us in its anger."',
+  ], 'kajetiTower');
+  yield act(() => { Stage.actor('nes').base = 'stand'; });
+  yield narrate('When she had finished, she cut a fringe from the veil. Her head was bare, and the long thick locks of her hair became her well.');
+  yield act(() => { Stage.actor('sor').fadeTo = 0; });
+  yield wait(1.4);
+  yield fade(1, 1);
+  yield act(() => Stage.close());
+  yield card(['The slave went back to Gulansharo. He was at Patman\'s in an instant; he did not travel many days.'], 'gulanGarden');
+  yield act(() => {
+    Stage.open('patmanHall', [
+      { id: 'avt', name: 'Avtandil', look: 'avtandil', x: 420, facing: 1 },
+      { id: 'pat', name: 'Patman', look: 'patman', x: 760, facing: -1 },
+    ]);
+    Music.set('gulan');
+  });
+  yield fade(0, 0.8);
+  yield act(() => { Stage.actor('avt').base = 'heart'; });
+  yield narrate('Avtandil lifted up his hands and gave thanks to God, with full understanding, not like a man bewildered.');
+  yield ledger('deed', 'Received Nestan\'s letter to Tariel, and a strip cut from her black veil, to carry to him as a token.');
+  yield act(() => { Stage.actor('avt').base = 'stand'; });
+  yield say('Avtandil', 'What I wanted is done, and in good time; and your great kindness is still unpaid. I must go; I have no leisure to stay. The year is nearly gone. I will bring into Kajeti, quickly, the man who will destroy it.');
+  yield ledger('oath', 'To Patman: to bring Tariel into Kajeti, swiftly, before the Kajis come home.');
+  yield say('Patman', 'O lion, now the fire burns hotter: my heart will be parted from its light. But go quickly; do not grieve for me. If the Kajis come home before you, it will be hard to get in.');
+  yield fade(1, 0.8);
+  yield act(() => { Stage.close(); Story.flag('lettersBack'); });
+  yield fade(0, 0.8);
+  yield narrate('Go down to the shore, where Pridon\'s slaves wait with the ship.');
+}
+
+/* ---------- Pridon's slaves, and the parting (stanzas 1290-1302) ---------- */
+function* sceneHarbour() {
+  yield act(() => Story.flag('slavesSent'));
+  yield fade(1, 0.8);
+  yield act(() => {
+    Stage.open('gulanGarden', [
+      { id: 'avt', name: 'Avtandil', look: 'avtandil', x: 420, facing: 1 },
+      { id: 'p0', name: 'Pridon\'s slave', look: 'pridonMan', x: 700, facing: -1 },
+      { id: 'p1', name: 'Pridon\'s slave', look: 'pridonMan', x: 820, facing: -1 },
+      { id: 'p2', name: 'Pridon\'s slave', look: 'pridonMan', x: 940, facing: -1 },
+      { id: 'p3', name: 'Pridon\'s slave', look: 'pridonMan', x: 1060, facing: -1 },
+    ]);
+    Music.set('calm');
+  });
+  yield fade(0, 0.8);
+  yield say('Avtandil', 'Until now we were corpses; now we live again. We have heard what we wished. I will show you our enemies wounded and wretched yet.');
+  yield say('Avtandil', 'Go and tell Pridon the plain story. I cannot see him; my road is one of haste. Take all the treasure we won from the corsairs: it is little enough for what you have done. When I meet Pridon again, I will thank you better.');
+  const c = yield choose('Avtandil', 'And the letter for their king?', ['Write to Pridon as a brother.', 'Write to Pridon as a soldier.']);
+  yield card([c === 0
+    ? '"To Pridon, king of kings, lion-hearted, sun who sheds his rays without stint: your youngest brother greets you from far, far away. I have seen troubles, and been repaid for them. I have learned the whole story of the one like the sun, for whom that lion lies buried alive. The queen of the Kajis has her; she is captive in Kajeti. The Kajis are not yet home, but their host is beyond counting."'
+    : '"To Pridon, king of kings, from his youngest brother, in haste. She is found: captive in Kajeti, the Kajis\' castle on its rock, guarded by a host beyond counting; their queen and her sorcerers are away. To go there seems sport to me, though the road is battle. Make your great voice bolder still."',
+    '"Glad at heart, I rejoice. Wherever you and your brother Tariel are, the hard is made easy; no man can stand against you, and I think even rock softens before you. Forgive me that I could not see you: that moon is captive, and I have no leisure on the road. Soon we will come, merry; rejoice to see us. Help your brother like a brother. These slaves have served me beyond reward."'], 'gulanGarden');
+  yield narrate('He rolled the letter and tied it, gave it to Pridon\'s slaves, and told them by word of mouth all that was needful. He gave them a ship full of fine things, a whole host of them.');
+  yield ledger('deed', 'Sent Pridon\'s four slaves home with a ship of the corsairs\' treasure, and a letter: she is in Kajeti.');
+  yield act(() => { for (const [i, id] of ['p0', 'p1', 'p2', 'p3'].entries()) Stage.actor(id).walkTo = 1400 + i * 60; });
+  yield wait(2.6);
+  yield fade(1, 0.8);
+  yield act(() => {
+    Stage.close();
+    Stage.open('gulanGardenDusk', [
+      { id: 'avt', name: 'Avtandil', look: 'avtandil', x: 760, facing: -1 },
+      { id: 'pat', name: 'Patman', look: 'patman', x: 420, facing: 1, state: 'grief' },
+      { id: 'usen', name: 'Usen', look: 'usen', x: 280, facing: 1, scale: 0.96, state: 'grief' },
+      { id: 'ps', name: 'Patman\'s slave', look: 'patmanSlave', x: 150, facing: 1, state: 'grief' },
+    ], { leaves: 8, leafCol: '#f2c6c9' });
+  });
+  yield fade(0, 0.8);
+  yield narrate('He found a ship sailing toward the country where Tariel was. But to leave Patman in her grief was heavy to him.');
+  yield say('Patman', 'O sun, what have you done to us? You burned us with your fire; why now do you leave us in the dark? Bury us with your own hands, then, since you are burying us anyway.');
+  const d = yield choose('Avtandil', 'Your last words to her.', ['"I will not forget what I owe you, Patman."', '"Weep less. You have done a great deed; you will hear of its end."']);
+  yield say('Avtandil', d === 0 ? 'I will not forget what I owe you, Patman. Not as long as I live.' : 'Weep less. You have done a great deed, Patman; you will hear how it ends.');
+  yield act(() => { Stage.actor('avt').walkTo = 1400; });
+  yield narrate('Patman and Usen and their slaves wept hot tears, and those who parted from him shed a stream of blood.');
+  yield wait(1.2);
+  yield ledger('deed', 'Left Gulansharo for the caves, with Nestan\'s letter and her token for Tariel.');
+  yield act(() => Story.flag('chapterDone'));
+  yield* sceneEnd();
+}
+function* sceneEnd() {
+  yield fade(1, 1.2);
+  yield act(() => Stage.close());
+  const L = Story.chapterLedger().map(e => (e.kind === 'oath' ? '◆ ' : '• ') + e.text);
+  const pages = []; for (let i = 0; i < L.length; i += 4) pages.push((i === 0 ? 'Avtandil\'s oath ledger:\n' : '') + L.slice(i, i + 4).join('\n'));
+  yield card([
+    { small: 'End of Chapter 5', title: 'Gulansharo' },
+    ...(pages.length ? pages : ['Avtandil\'s oath ledger:\nEmpty.']),
+  ], 'gulanGardenDusk');
+  yield act(() => Story.nextChapter());
+}
+
+/* ---------- optional: the cutpurse, the tilt-yard, the verse (invented) ---------- */
+function* sceneCutpurse() {
+  yield act(() => { Story.flag('cutpurseSeen'); });
+  yield say('A fruit-seller', 'Thief! Stop him! My purse, all I took today!');
+  yield act(() => { const n = World.npc('cutpurse'); if (n) { n.fleeing = true; n.visible = true; } });
+  yield narrate('A man in a brown scarf is running for the alleys behind the stalls with the fruit-seller\'s purse. Catch him.');
+}
+function* sceneCatch() {
+  yield act(() => { const n = World.npc('cutpurse'); if (n) { n.fleeing = false; n.moving = false; } });
+  yield say('A cutpurse', 'Back off, merchant! This knife is sharper than your prices.');
+  const r = yield duel(0, { maxHp: avtHp() });
+  yield act(() => {
+    Story.flag('cutpurseDone');
+    const n = World.npc('cutpurse'); if (n) n.visible = false;
+    Story.ledgerAdd('deed', r.mercy === 'spare' ? 'Caught a cutpurse in the bazaar, gave the fruit-seller back her purse, and let the thief go.' : 'Caught a cutpurse in the bazaar and struck him down; the fruit-seller had her purse again.');
+  });
+  yield say('A fruit-seller', 'God bless you, sir! A merchant who fights like a knight. Who ever heard of such a thing?');
+  yield say('Avtandil', 'A merchant has to guard his money, mother. Keep this one closer.');
+}
+function* talkChampion() {
+  if (Story.has('tiltDone')) { yield say('The tilt-yard champion', 'Come back when you are tired of selling silk, merchant. We need a man like you.'); return; }
+  if (!Story.has('waresDone')) { yield say('The tilt-yard champion', 'A merchant fresh off the boat! See to your bales first, friend, then come and watch real men.'); return; }
+  yield say('The tilt-yard champion', 'You, the merchant everyone is staring at! They say you came through the corsairs alive. Take a stick and show us how, if you dare.');
+  const c = yield choose('Avtandil', 'A merchant should not fight too well...', ['Take the stick. (A bout, optional)', '"I sell silk, friend; I do not fight."']);
+  if (c === 1) { yield say('The tilt-yard champion', 'Silk! Ha. Come back if you change your mind.'); return; }
+  yield duel(1, { maxHp: avtHp() });
+  yield act(() => { Story.flag('tiltDone'); Story.state.maxHp += 10; Story.ledgerAdd('deed', 'Beat the tilt-yard champion of Gulansharo with a stick, in a merchant\'s coat. (+10 max health)'); });
+  yield say('The tilt-yard champion', 'I yield, I yield! Never tell anyone a merchant did this to me.');
+}
+function* sceneVerse() {
+  yield narrate('He stood by the sea and looked west, toward Arabia, and sang.');
+  yield shairi(VERSE);
+  yield act(() => {
+    Story.state.maxHp += 15; Story.flag('verseDone');
+    Story.ledgerAdd('deed', 'Sang by the sea at Gulansharo of the rose far away. (+15 max health)');
+    const v = World.npc('vista'); if (v) v.visible = false;
+  });
+}
+
+/* ---------- chapter hooks ---------- */
+const SENTRIES = [
+  // the Chachnagir's own men: they fight if they see you
+  { id: 's0', look: 'seaSentry', x: 1780, y: 1105, patrol: [[1780, 1105], [2290, 1105]], speed: 40, cone: 150, wait: 1.8 },
+  { id: 's1', look: 'seaSentry2', x: 2130, y: 965, patrol: [[2170, 965], [2290, 965]], speed: 35, cone: 140, wait: 2.0 },
+  { id: 's2', look: 'seaSentry', x: 1760, y: 975, patrol: [[1760, 975], [1890, 975]], speed: 40, cone: 140, wait: 1.6 },
+  { id: 's3', look: 'seaSentry2', x: 1560, y: 1250, patrol: [[1560, 1250], [1560, 1390]], speed: 40, cone: 140, wait: 1.5 },
+];
+const CHAPTER = {
+  num: 5, short: 'Chapter 5', title: 'Chapter 5: Gulansharo', saveKey: 'tigersSkin.ch5',
+  // Avtandil's health earned in earlier chapters carries over on top of this
+  hero: { name: 'Avtandil', look: 'avtandilMerchant' }, maxHp: 105,
+  titleBg: 'gulanGarden', titleLeaf: '#f2c6c9',
+  portraits: { Avtandil: 'avtandilMerchant', 'Nestan-Darejan': 'nestanCaptive', Nestan: 'nestanCaptive' },
+  demo: [
+    { name: 'Avtandil', look: 'avtandilMerchant', x: 560, facing: 1, state: 'stand' },
+    { name: 'Patman', look: 'patman', x: 820, facing: -1, state: 'stand' },
+  ],
+  intro: sceneIntro,
+  resume(f) {
+    if (f.taleDone) PORTRAIT.Avtandil = 'avtandil';
+    if (!f.introDone) return { scene: sceneIntro };
+    if (f.chapterDone) return { region: 'gulanMorning', scene: sceneEnd };
+    if (f.taleDone) return { region: 'gulanMorning' };
+    if (f.raid) { safeSpots = []; return { region: 'gulanNight' }; }
+    return { region: 'gulansharo' };
+  },
+  populate(f, add, key) {
+    if (key === 'gulansharo') {
+      add({ id: 'gardener', name: 'The gardener', look: 'gardener', x: 600, y: 1260, ang: Math.PI, talk: function* () { yield say('The gardener', f.welcomed ? 'The lady Patman speaks of nothing but you, sir. I have never seen her so cheerful.' : 'Up the hill, sir, with the lady\'s slaves. They will show you the way.'); } });
+      if (!f.welcomed) ESCORT.forEach((id, i) => add({ id, name: 'Patman\'s slave', look: 'patmanSlave', x: 470 + (i % 2) * 60, y: 1290 - Math.floor(i / 2) * 50, ang: -Math.PI / 2, ghost: true }));
+      CROWD_LINES.forEach(([who, line], i) => add({ id: 'crowd' + i, name: who, look: who === 'A townswoman' ? (i % 2 ? 'lady2' : 'lady') : 'townsman', x: [820, 1000, 1200, 1620][i], y: [920, 770, 770, 770][i], ang: [Math.PI, Math.PI / 2, Math.PI / 2, Math.PI / 2][i], talk: function* () { yield say(who, line); } }));
+      for (let i = 0; i < 4; i++) add({ id: 'pri' + i, name: 'Pridon\'s slave', look: 'pridonMan', x: 420 + i * 50, y: 880, ang: -Math.PI / 2, talk: function* () { yield say('Pridon\'s slave', 'We are at your command, lord. Our king told us to guard you like his own eyes.'); } });
+      add({ id: 'usam', name: 'Usam', look: 'usam', x: 880, y: 860, ang: Math.PI, talk: function* () { yield say('Usam', f.waresDone ? 'The silk sells well, master; and not a man of us has said a word.' : 'Show the wares first, master, and set aside the best for the king. That is the custom here.'); } });
+      add({ id: 'gateA', name: 'A sentry', look: 'seaSentry', x: 1995, y: 905, ang: -Math.PI / 2, talk: function* () { yield say('A sentry', 'This is the house of the Chachnagir, a lord of the king\'s court. Merchants go round.'); } });
+      add({ id: 'gateB', name: 'A sentry', look: 'seaSentry2', x: 2055, y: 905, ang: -Math.PI / 2 });
+      add({ id: 'king0', name: 'A guard', look: 'kguard', x: 1000, y: 330, ang: Math.PI / 2, ghost: true }); add({ id: 'king1', name: 'A guard', look: 'kguard', x: 1100, y: 330, ang: Math.PI / 2, ghost: true });
+      if (!f.cutpurseDone) {
+        add({ id: 'fruit', name: 'A fruit-seller', look: 'poor', x: 1200, y: 1130, ang: 0, talk: function* () { yield say('A fruit-seller', f.cutpurseSeen ? 'Catch him, sir, catch him!' : 'Figs, sir? Pomegranates? Sweeter than any in Baghdad.'); } });
+        add({ id: 'cutpurse', name: 'A cutpurse', look: 'cutpurse', x: 1290, y: 1130, ang: Math.PI, visible: true, ghost: true, fleePath: [[1500, 1140], [1620, 1260], [1640, 1330]] });
+      }
+      add({ id: 'champ', name: 'The tilt-yard champion', look: 'tiltChamp', x: 350, y: 430, ang: 0, talk: talkChampion });
+      [[260, 380], [440, 380], [260, 480], [440, 480]].forEach(([x, y], i) => add({ id: 'tilt' + i, name: 'A townsman', look: i % 2 ? 'townsman' : 'soldier', x, y, ang: Math.atan2(430 - y, 350 - x), ghost: true }));
+      if (!f.verseDone) add({ id: 'vista', name: 'The sea', spot: true, x: 1150, y: 1390, reach: 120, prompt: 'Stop, and sing', talk: sceneVerse });
+    } else if (key === 'gulanNight') {
+      safeSpots = [];
+      add({ id: 'w0', name: 'The city watch', look: 'watchman', x: 900, y: 830, patrol: [[900, 830], [1350, 830]], speed: 50, cone: 140, wait: 1.4 });
+      add({ id: 'w1', name: 'The city watch', look: 'watchman', x: 1780, y: 760, patrol: [[1540, 760], [1780, 760]], speed: 45, cone: 140, wait: 2.2 });
+      for (const s of SENTRIES) if (!f['down_' + s.id]) add({ ...s, name: 'A sentry', fight: true });
+      if (!f.doorDone) { add({ id: 'dg0', name: 'A sentry', look: 'seaSentry', x: 1990, y: 1140, ang: Math.PI, ghost: true }); add({ id: 'dg1', name: 'A sentry', look: 'seaSentry2', x: 2060, y: 1140, ang: 0, ghost: true }); }
+      add({ id: 'guide', name: 'Patman\'s slave', look: 'patmanSlave', x: f.atGate ? 1690 : 1450, y: f.atGate ? 760 : 760, ang: 0, ghost: true });
+    } else if (key === 'gulanMorning') {
+      add({ id: 'gardener', name: 'The gardener', look: 'gardener', x: 600, y: 1260, ang: Math.PI, talk: function* () { yield say('The gardener', 'A knight! All this time, a knight. The whole city is talking, sir.'); } });
+      [['A townswoman', 'He was a knight all along! I said so. Did I not say so?'], ['A townsman', 'They found the Chachnagir\'s guards dead at his door, and no Chachnagir. The king\'s men are asking questions. Nobody saw anything.']]
+        .forEach(([who, line], i) => add({ id: 'crowd' + i, name: who, look: i ? 'townsman' : 'lady', x: [1000, 1250][i], y: 770, ang: Math.PI / 2, talk: function* () { yield say(who, line); } }));
+      if (f.lettersBack) for (let i = 0; i < 4; i++) add({ id: 'pri' + i, name: 'Pridon\'s slave', look: 'pridonMan', x: 600 + i * 50, y: 1330, ang: Math.PI / 2, ghost: true });
+      else for (let i = 0; i < 4; i++) add({ id: 'pri' + i, name: 'Pridon\'s slave', look: 'pridonMan', x: 420 + i * 50, y: 880, ang: -Math.PI / 2, talk: function* () { yield say('Pridon\'s slave', 'A knight\'s raiment suits you, lord. We never doubted it.'); } });
+    }
+  },
+  trigger(f, key, near) {
+    if (key === 'gulansharo') {
+      if (!f.welcomed) followers(ESCORT);
+      if (!f.welcomed && near(DOORS.patman[0], DOORS.patman[1], 70)) return sceneWelcome;
+      if (f.welcomed && !f.waresDone && near(DOORS.serai[0], DOORS.serai[1], 70)) return sceneWares;
+      if (f.waresDone && !f.visitDone && near(DOORS.patman[0], DOORS.patman[1], 70)) return sceneVisit;
+      if (f.letterDone && near(DOORS.serai[0], DOORS.serai[1], 70)) return sceneDusk;
+      // the cutpurse
+      const cp = World.npc('cutpurse');
+      if (cp && cp.visible && !f.cutpurseDone) {
+        if (f.waresDone && !f.cutpurseSeen && near(1240, 1080, 170)) return sceneCutpurse;
+        if (cp.fleeing) {
+          const dt = Math.min(0.05, World.t - (cp.lastT || World.t)); cp.lastT = World.t;
+          const tgt = cp.fleePath[cp.fi || 0];
+          if (tgt && World.moveToward(cp, tgt[0], tgt[1], 112, dt)) cp.fi = (cp.fi || 0) + 1;
+          if (!tgt) cp.moving = false;
+        }
+        if (f.cutpurseSeen && Math.hypot(World.player.x - cp.x, World.player.y - cp.y) < 55) return sceneCatch;
+      }
+    } else if (key === 'gulanNight') {
+      if (World.spotted) return World.spotted.fight ? sceneSentry : sceneWatch;
+      if (!f.atGate || f.doorDone) followers(['guide'], 60);
+      noteSafeSpot(f);
+      if (!f.atGate && near(DOORS.gate[0], DOORS.gate[1], 80)) return sceneGate;
+      if (f.atGate && !f.doorDone && near(DOORS.door[0], DOORS.door[1], 60)) return sceneDoor;
+      if (f.doorDone && near(DOORS.patman[0], DOORS.patman[1] + 10, 70)) return sceneReport;
+    } else if (key === 'gulanMorning') {
+      if (!f.mealDone && near(DOORS.patman[0], DOORS.patman[1], 70)) return sceneMeal;
+      if (f.mealDone && !f.revealed && near(DOORS.serai[0], DOORS.serai[1], 70)) return sceneReveal;
+      if (f.lettersBack && !f.slavesSent && near(DOORS.landing[0], DOORS.landing[1], 110)) return sceneHarbour;
+    }
+    return null;
+  },
+  objective(f, k) {
+    const o = (text, x, y) => ({ text, x, y });
+    if (k === 'gulansharo') {
+      if (!f.welcomed) return o('Go up into the city with Patman\'s slaves, to her house', DOORS.patman[0], DOORS.patman[1]);
+      if (!f.waresDone) return o('Lay out your wares at the caravanserai', DOORS.serai[0], DOORS.serai[1]);
+      if (!f.visitDone) return o('Call on Patman', DOORS.patman[0], DOORS.patman[1]);
+      return o('At nightfall, go to Patman: wait at the caravanserai until evening', DOORS.serai[0], DOORS.serai[1]);
+    } else if (k === 'gulanNight') {
+      if (!f.atGate) return o('Follow Patman\'s slave to the Chachnagir\'s palace by the sea', DOORS.gate[0], DOORS.gate[1] - 20);
+      if (!f.doorDone) return o('Reach the palace door unseen (Shift to creep)', DOORS.door[0], DOORS.door[1]);
+      return o('Go back, unseen, to Patman\'s house', DOORS.patman[0], DOORS.patman[1] + 10);
+    } else if (k === 'gulanMorning') {
+      if (!f.mealDone) return o('Patman has invited you to eat: go to her house', DOORS.patman[0], DOORS.patman[1]);
+      if (!f.revealed) return o('Go back to the caravanserai, and at evening send for Patman', DOORS.serai[0], DOORS.serai[1]);
+      if (!f.slavesSent) return o('Go down to the shore, where Pridon\'s slaves wait with the ship', DOORS.landing[0], DOORS.landing[1]);
+    }
+    return null;
+  },
+  side(f, k) {
+    if (k !== 'gulansharo' || !f.waresDone) return null;
+    if (!f.cutpurseDone) return { text: 'Optional: the bazaar', x: 1240, y: 1080 };
+    if (!f.tiltDone) return { text: 'Optional: the tilt-yard', x: 350, y: 430 };
+    if (!f.verseDone) return { text: 'Optional: sing by the sea', x: 1150, y: 1390 };
+    return null;
+  },
+};
+
+return { REGIONS, DUELS, CHAPTER };
+});

@@ -1,0 +1,992 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiger's Skin — Duel Prototype</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0f0a08; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; width: min(100vw, calc(100vh * 16 / 9)); height: auto; outline: none; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1280" height="720" tabindex="0"></canvas>
+<script>
+'use strict';
+/* Tiger's Skin — duel prototype.
+   One file, no dependencies. Everything is painted in code.
+   Controls: A/D or arrows move · J high cut · K low cut · L parry (tap) / block (hold) · Space dodge · Esc menu */
+
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+const W = 1280, H = 720, GROUND = 590, TAU = Math.PI * 2;
+const INK = '#1c130e';
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const rand = r => r[0] + Math.random() * (r[1] - r[0]);
+function rng(seed) {
+  return function () {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+/* ---------- input ---------- */
+const down = {}, hit = {};
+const BLOCK_DEFAULT = [' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'];
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (BLOCK_DEFAULT.includes(k)) e.preventDefault();
+  if (!down[k]) hit[k] = true;
+  down[k] = true;
+  audio();
+});
+addEventListener('keyup', e => { down[e.key.toLowerCase()] = false; });
+addEventListener('blur', () => { for (const k in down) down[k] = false; });
+let click = null;
+cv.addEventListener('mousedown', e => {
+  const r = cv.getBoundingClientRect();
+  click = { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
+  cv.focus();
+  audio();
+});
+
+/* ---------- sound (synthesised, no files) ---------- */
+let AC = null, NB = null, MG = null;
+function audio() {
+  if (!AC) {
+    try {
+      AC = new (window.AudioContext || window.webkitAudioContext)();
+      const n = AC.sampleRate;
+      NB = AC.createBuffer(1, n, n);
+      const d = NB.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      MG = AC.createGain(); MG.gain.value = 0.5; MG.connect(AC.destination);
+    } catch (e) { AC = null; }
+  }
+  if (AC && AC.state === 'suspended') AC.resume();
+  return AC;
+}
+function env(g, t, a, peak, dec) {
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(peak, t + a);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec);
+}
+function noise(t, dur, type, f, q, peak, f2) {
+  const s = AC.createBufferSource(); s.buffer = NB;
+  const fl = AC.createBiquadFilter(); fl.type = type; fl.frequency.setValueAtTime(f, t);
+  if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  fl.Q.value = q;
+  const g = AC.createGain(); env(g, t, 0.005, peak, dur);
+  s.connect(fl).connect(g).connect(MG); s.start(t); s.stop(t + dur + 0.05);
+}
+function tone(t, freq, dur, type, peak, f2) {
+  const o = AC.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  const g = AC.createGain(); env(g, t, 0.004, peak, dur);
+  o.connect(g).connect(MG); o.start(t); o.stop(t + dur + 0.05);
+}
+function sfx(k) {
+  if (!AC || AC.state !== 'running') return;
+  const t = AC.currentTime;
+  switch (k) {
+    case 'swish': noise(t, 0.16, 'bandpass', 600, 1.2, 0.3, 2600); break;
+    case 'clang': [1180, 1760, 2630, 3410].forEach((f, i) => tone(t, f, 0.35 - i * 0.05, 'triangle', 0.12 / (i + 1))); noise(t, 0.05, 'highpass', 3000, 0.7, 0.25); break;
+    case 'parry': [1400, 2100, 3150, 4200].forEach((f, i) => tone(t, f, 0.9 - i * 0.12, 'sine', 0.16 / (i + 1))); noise(t, 0.08, 'highpass', 2500, 0.7, 0.35); tone(t, 90, 0.3, 'sine', 0.25, 45); break;
+    case 'hit': tone(t, 140, 0.22, 'sine', 0.45, 50); noise(t, 0.12, 'lowpass', 900, 0.8, 0.4); break;
+    case 'block': [700, 1050].forEach((f, i) => tone(t, f, 0.18, 'triangle', 0.1 / (i + 1))); noise(t, 0.05, 'bandpass', 1800, 1, 0.2); break;
+    case 'wood': tone(t, 320, 0.12, 'triangle', 0.25, 200); noise(t, 0.06, 'bandpass', 900, 2, 0.3); break;
+    case 'glint': tone(t, 2600, 0.12, 'sine', 0.06, 3400); break;
+    case 'warn': tone(t, 180, 0.4, 'sawtooth', 0.06, 110); tone(t, 1900, 0.18, 'sine', 0.05, 1500); break;
+    case 'dodge': noise(t, 0.14, 'lowpass', 600, 0.7, 0.22, 200); break;
+    case 'break': tone(t, 220, 0.5, 'triangle', 0.2, 80); noise(t, 0.3, 'bandpass', 400, 0.6, 0.3, 120); break;
+    case 'win': [392, 494, 587, 784].forEach((f, i) => tone(t + i * 0.13, f, 0.7, 'triangle', 0.12)); break;
+    case 'lose': [392, 330, 262].forEach((f, i) => tone(t + i * 0.22, f, 0.8, 'triangle', 0.12)); break;
+    case 'ui': tone(t, 880, 0.08, 'sine', 0.07); break;
+  }
+}
+
+/* ---------- poses ----------
+   Angles in radians, measured from straight down; positive = toward the facing direction.
+   lean = torso tilt from vertical. f/b = front/back leg (T thigh, S shin). s/o = sword/off arm (U upper, F fore). sw = sword. */
+const P = {
+  guardHigh: { lean: 0.05, fT: 0.42, fS: 0.05, bT: -0.32, bS: -0.25, sU: 0.75, sF: 2.0, sw: 2.55, oU: 0.35, oF: 1.1 },
+  guardLow: { lean: 0.12, fT: 0.5, fS: 0.0, bT: -0.38, bS: -0.35, sU: 0.55, sF: 1.15, sw: 1.25, oU: 0.3, oF: 0.9 },
+  windHigh: { lean: -0.18, fT: 0.3, fS: 0.1, bT: -0.4, bS: -0.35, sU: 2.7, sF: 3.1, sw: 3.7, oU: 0.9, oF: 1.6 },
+  strikeHigh: { lean: 0.32, fT: 0.75, fS: 0.05, bT: -0.55, bS: -0.5, sU: 1.7, sF: 1.5, sw: 1.15, oU: -0.4, oF: -0.2 },
+  windLow: { lean: -0.12, fT: 0.4, fS: 0.15, bT: -0.45, bS: -0.45, sU: -0.5, sF: -0.4, sw: -1.0, oU: 0.8, oF: 1.4 },
+  strikeLow: { lean: 0.38, fT: 0.9, fS: 0.1, bT: -0.6, bS: -0.7, sU: 1.35, sF: 1.45, sw: 1.7, oU: -0.5, oF: -0.3 },
+  parry: { lean: -0.05, fT: 0.4, fS: 0.05, bT: -0.4, bS: -0.3, sU: 1.1, sF: 2.4, sw: 3.05, oU: 0.6, oF: 1.7 },
+  hurt: { lean: -0.3, fT: 0.25, fS: 0.2, bT: -0.45, bS: -0.3, sU: 0.3, sF: 0.6, sw: 0.5, oU: -0.6, oF: -0.3 },
+  stagger: { lean: -0.45, fT: 0.15, fS: 0.25, bT: -0.55, bS: -0.4, sU: -0.6, sF: -0.4, sw: -0.6, oU: -0.9, oF: -0.5 },
+  dodge: { lean: 0.15, fT: 0.65, fS: 0.0, bT: -0.25, bS: -0.7, sU: 0.5, sF: 1.0, sw: 1.0, oU: 0.4, oF: 1.2 },
+  kneel: { lean: 0.35, fT: 1.4, fS: 0.0, bT: -0.1, bS: -1.6, sU: 0.2, sF: 0.4, sw: 0.15, oU: 0.9, oF: 1.9 },
+  broken: { lean: 0.3, fT: 0.5, fS: 0.1, bT: -0.3, bS: -0.5, sU: 0.1, sF: 0.2, sw: 0.1, oU: 0.2, oF: 0.3 },
+};
+const POSE_KEYS = Object.keys(P.guardHigh);
+
+/* ---------- looks ---------- */
+const LOOK = {
+  avtandil: { cloth: '#8e2b22', clothDark: '#5e1a15', trim: '#d9a441', leg: '#3a2a22', legDark: '#2a1d17', skin: '#d9a27a', hair: '#2a1a12', cape: '#2d3b5e', blade: '#d8dde2', hat: 'helm' },
+  shermadin: { cloth: '#5f6b3a', clothDark: '#3f4826', trim: '#c9b27a', leg: '#4a3a2a', legDark: '#33281d', skin: '#c99470', hair: '#3a2414', cape: null, blade: '#8a5a2b', hat: 'cap', wood: true },
+  bandit: { cloth: '#8a6a44', clothDark: '#5e472d', trim: '#3a2b1d', leg: '#3b3127', legDark: '#28211a', skin: '#b98560', hair: '#1d1510', cape: null, blade: '#bfc4c8', hat: 'scarf' },
+  chief: { cloth: '#2b1d1d', clothDark: '#1a1111', trim: '#9b2c22', leg: '#221816', legDark: '#150e0d', skin: '#b07a58', hair: '#120c0a', cape: '#5a1d18', blade: '#c9ced2', hat: 'helm', beard: true },
+};
+
+/* ---------- places ---------- */
+const THEMES = {
+  dawn: {
+    sky: ['#24304f', '#6b5577', '#d9886a', '#f4c38e', '#f8e2bd'], sun: [960, 360], sunR: 46, sunCol: 'rgba(255,244,214,1)', glow: 'rgba(255,214,160,0.35)', cloud: '#fbe3c4',
+    layers: [
+      { y: 430, amp: 120, f: 0.004, col: '#8d7c96', light: '#a996a8', dark: '#6f6283' },
+      { y: 480, amp: 80, f: 0.007, col: '#62607a', light: '#7d7a90', dark: '#4c4a63', trees: true },
+      { y: 535, amp: 45, f: 0.011, col: '#3e4a45', light: '#55625a', dark: '#2c3632' }],
+    mist: 'rgba(248,226,196,0.55)', ground: ['#56663c', '#26301c'], gLight: '#7d8c4e', gDark: '#1e2716', grass: ['#3c4b28', '#56683a', '#6e7f45'], leaf: '#f2c6c9', leafN: 26, wind: 0.6, trees: '#2f3b2c'
+  },
+  road: {
+    sky: ['#5e8fbf', '#9fc0d6', '#dfe3d4', '#efe2c2'], sun: [240, 120], sunR: 40, sunCol: 'rgba(255,252,236,1)', glow: 'rgba(255,246,210,0.4)', cloud: '#ffffff',
+    layers: [
+      { y: 440, amp: 110, f: 0.0035, col: '#b7a58a', light: '#cdbb9c', dark: '#9a8a70' },
+      { y: 490, amp: 70, f: 0.006, col: '#a1835a', light: '#b8996c', dark: '#836a48', trees: true },
+      { y: 540, amp: 40, f: 0.01, col: '#7b6343', light: '#937752', dark: '#5f4c33' }],
+    mist: 'rgba(239,226,194,0.5)', ground: ['#a88b5d', '#5f4b30'], gLight: '#c2a676', gDark: '#4e3e28', grass: ['#7d7040', '#988a52', '#6a5d34'], leaf: '#d8c49a', leafN: 40, wind: 1.0, trees: '#5b5a33'
+  },
+  dusk: {
+    sky: ['#170f26', '#3f1f3f', '#8a3442', '#d2603c', '#eaa25a'], sun: [700, 455], sunR: 70, sunCol: 'rgba(255,190,120,1)', glow: 'rgba(230,90,50,0.45)', cloud: '#f0a070',
+    layers: [
+      { y: 430, amp: 130, f: 0.0045, col: '#4a2a42', light: '#5e3652', dark: '#371f33' },
+      { y: 485, amp: 85, f: 0.0075, col: '#2f1c2c', light: '#40263a', dark: '#21131f', trees: true },
+      { y: 538, amp: 50, f: 0.012, col: '#1d1219', light: '#2a1a23', dark: '#120b10' }],
+    mist: 'rgba(210,96,60,0.35)', ground: ['#3a2620', '#120c0a'], gLight: '#5a3a2a', gDark: '#0d0807', grass: ['#2a1a14', '#3d281c', '#4a3220'], leaf: '#e0893a', leafN: 30, wind: 0.8, trees: '#140d10'
+  },
+};
+
+/* ---------- the three duels ---------- */
+const DUELS = [
+  {
+    num: 'I', title: 'The Sparring at Dawn', where: 'Royal hunting grounds, Arabia', theme: 'dawn', spar: true,
+    lesson: 'Read his guard. Cut where it is open: J high, K low.',
+    teaches: 'Strike and block',
+    foe: { name: 'Shermadin', look: 'shermadin', hp: 60, comp: 60, scale: 0.98,
+      ai: { wind: [0.8, 1.0], heavyChance: 0, combo: 0, comboChance: 0, think: [1.1, 1.7], aggro: 0.35, switch: 0.35, dmg: 7, reach: 125, speed: 110, compRegen: 4 } },
+  },
+  {
+    num: 'II', title: 'The Road Bandit', where: 'The road east of the capital', theme: 'road',
+    lesson: 'Tap L the moment the gold glint flashes to parry.',
+    teaches: 'Parry',
+    foe: { name: 'Road bandit', look: 'bandit', hp: 100, comp: 80, scale: 1.0,
+      ai: { wind: [0.45, 0.62], heavyChance: 0, combo: 1, comboChance: 0.45, think: [0.7, 1.1], aggro: 0.6, switch: 0.3, dmg: 11, reach: 128, speed: 150, compRegen: 5 } },
+  },
+  {
+    num: 'III', title: 'The Robber Chief', where: 'The hills at dusk', theme: 'dusk',
+    lesson: 'A red glint cannot be blocked. Dodge back with Space.',
+    teaches: 'Dodge and read the stance',
+    foe: { name: 'Robber chief', look: 'chief', hp: 170, comp: 110, scale: 1.12,
+      ai: { wind: [0.4, 0.65], heavyWind: [0.62, 0.85], heavyChance: 0.35, combo: 2, comboChance: 0.5, think: [0.55, 0.95], aggro: 0.7, switch: 0.4, dmg: 13, heavyDmg: 26, reach: 140, speed: 160, compRegen: 6 } },
+  },
+];
+
+/* ---------- painted backdrops ---------- */
+function makeBackdrop(th, seed) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'); const R = rng(seed);
+  let gr = g.createLinearGradient(0, 0, 0, GROUND);
+  th.sky.forEach((col, i) => gr.addColorStop(i / (th.sky.length - 1), col));
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  // sun and glow
+  const [sx, sy] = th.sun;
+  const sg = g.createRadialGradient(sx, sy, 0, sx, sy, th.sunR * 6);
+  sg.addColorStop(0, th.glow); sg.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = sg; g.fillRect(0, 0, W, H);
+  g.fillStyle = th.sunCol; g.beginPath(); g.arc(sx, sy, th.sunR, 0, TAU); g.fill();
+  // cloud brushwork
+  g.fillStyle = th.cloud;
+  for (let i = 0; i < 46; i++) {
+    g.globalAlpha = 0.04 + R() * 0.08;
+    g.beginPath(); g.ellipse(R() * W, 40 + R() * 280, 80 + R() * 220, 6 + R() * 16, 0, 0, TAU); g.fill();
+  }
+  g.globalAlpha = 1;
+  // mountain layers with brush strokes
+  th.layers.forEach(L => {
+    const ph = [R() * TAU, R() * TAU, R() * TAU], pts = [];
+    for (let x = -20; x <= W + 20; x += 8) {
+      const y = L.y - L.amp * (0.5 * Math.sin(x * L.f + ph[0]) + 0.3 * Math.sin(x * L.f * 2.3 + ph[1]) + 0.2 * Math.sin(x * L.f * 5.1 + ph[2])) - R() * L.amp * 0.05;
+      pts.push([x, y]);
+    }
+    g.fillStyle = L.col; g.beginPath(); g.moveTo(-20, H);
+    pts.forEach(p => g.lineTo(p[0], p[1])); g.lineTo(W + 20, H); g.closePath(); g.fill();
+    g.lineCap = 'round';
+    for (let i = 0; i < 320; i++) {
+      const p = pts[Math.floor(R() * pts.length)];
+      const x = p[0] + (R() - 0.5) * 20, y = p[1] + 4 + R() * 90;
+      g.globalAlpha = 0.06 + R() * 0.12; g.strokeStyle = R() < 0.5 ? L.light : L.dark; g.lineWidth = 2 + R() * 6;
+      const len = 10 + R() * 40, a = -0.35 + R() * 0.7 + (R() < 0.5 ? 0 : Math.PI);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len * 0.5); g.stroke();
+    }
+    g.globalAlpha = 1;
+    if (L.trees) { // cypress silhouettes
+      g.fillStyle = th.trees;
+      for (let i = 0; i < 9; i++) {
+        const p = pts[Math.floor(R() * pts.length)], h = 50 + R() * 70, w = 8 + R() * 8;
+        g.globalAlpha = 0.55 + R() * 0.3;
+        g.beginPath(); g.ellipse(p[0], p[1] - h / 2 + 10, w, h / 2, 0, 0, TAU); g.fill();
+      }
+      g.globalAlpha = 1;
+    }
+    const mg = g.createLinearGradient(0, L.y - L.amp * 0.2, 0, L.y + L.amp * 0.7);
+    mg.addColorStop(0, 'rgba(0,0,0,0)'); mg.addColorStop(1, th.mist);
+    g.fillStyle = mg; g.fillRect(0, L.y - L.amp * 0.2, W, L.amp * 0.9 + 40);
+  });
+  // ground
+  g.beginPath(); g.moveTo(0, H); g.lineTo(0, GROUND - 36);
+  for (let x = 0; x <= W; x += 20) g.lineTo(x, GROUND - 36 + Math.sin(x * 0.01 + seed) * 5 + R() * 3);
+  g.lineTo(W, H); g.closePath();
+  gr = g.createLinearGradient(0, GROUND - 40, 0, H);
+  gr.addColorStop(0, th.ground[0]); gr.addColorStop(1, th.ground[1]);
+  g.fillStyle = gr; g.fill();
+  for (let i = 0; i < 900; i++) {
+    const y = GROUND - 30 + R() * (H - GROUND + 30), x = R() * W;
+    g.globalAlpha = 0.08 + R() * 0.16; g.strokeStyle = R() < 0.5 ? th.gLight : th.gDark; g.lineWidth = 1 + R() * 4;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + 14 + R() * 40, y + (R() - 0.5) * 3); g.stroke();
+  }
+  // the worn strip where the fighters stand
+  g.globalAlpha = 1;
+  const band = g.createLinearGradient(0, GROUND - 14, 0, GROUND + 18);
+  band.addColorStop(0, 'rgba(255,240,210,0)'); band.addColorStop(0.5, 'rgba(255,240,210,0.10)'); band.addColorStop(1, 'rgba(255,240,210,0)');
+  g.fillStyle = band; g.fillRect(0, GROUND - 14, W, 32);
+  return c;
+}
+function makePaper() {
+  const c = document.createElement('canvas'); c.width = W / 2; c.height = H / 2;
+  const g = c.getContext('2d'); const id = g.createImageData(c.width, c.height); const R = rng(7);
+  for (let i = 0; i < id.data.length; i += 4) {
+    const v = 128 + (R() - 0.5) * 60;
+    id.data[i] = v; id.data[i + 1] = v * 0.98; id.data[i + 2] = v * 0.93; id.data[i + 3] = 255;
+  }
+  g.putImageData(id, 0, 0);
+  for (let i = 0; i < 26; i++) {
+    const x = R() * c.width, y = R() * c.height, r = 40 + R() * 120;
+    const bg = g.createRadialGradient(x, y, 0, x, y, r);
+    const dark = R() < 0.5;
+    bg.addColorStop(0, dark ? 'rgba(70,50,30,0.25)' : 'rgba(255,245,225,0.25)'); bg.addColorStop(1, 'rgba(128,128,128,0)');
+    g.fillStyle = bg; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  return c;
+}
+function makeVignette() {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const v = g.createRadialGradient(W / 2, H * 0.55, H * 0.35, W / 2, H * 0.55, H * 0.95);
+  v.addColorStop(0, 'rgba(10,5,2,0)'); v.addColorStop(1, 'rgba(10,5,2,0.6)');
+  g.fillStyle = v; g.fillRect(0, 0, W, H);
+  return c;
+}
+function makeGrass(th) {
+  const R = rng(99), back = [], front = [];
+  for (let i = 0; i < 160; i++) back.push({ x: R() * W, y: GROUND - 30 + R() * 22, h: 10 + R() * 22, ph: R() * TAU, w: 1 + R() * 2, col: th.grass[Math.floor(R() * th.grass.length)] });
+  for (let i = 0; i < 70; i++) front.push({ x: R() * W, y: H - R() * 30 + 10, h: 40 + R() * 70, ph: R() * TAU, w: 2 + R() * 3, col: th.grass[Math.floor(R() * th.grass.length)] });
+  return { back, front };
+}
+function makeLeaves(th) {
+  const a = [];
+  for (let i = 0; i < th.leafN; i++) a.push({ x: Math.random() * W, y: Math.random() * H * 0.9, vy: 12 + Math.random() * 25, ph: Math.random() * TAU, rot: Math.random() * TAU, vr: (Math.random() - 0.5) * 4, s: 2 + Math.random() * 3 });
+  return a;
+}
+const PAPER = makePaper(), VIGNETTE = makeVignette();
+
+/* ---------- fighters ---------- */
+function makeFighter(o) {
+  return {
+    name: o.name, x: o.x, facing: o.facing, hp: o.hp, maxHp: o.hp, comp: o.comp || 100, maxComp: o.comp || 100, compDelay: 0,
+    look: LOOK[o.look], scale: o.scale || 1, state: 'idle', t: 0, vx: 0, guard: 'high', line: 'high',
+    pose: { ...P.guardHigh }, clock: Math.random() * 10, walk: 0, walking: false, trail: [], invuln: 0, dodgeCd: 0,
+    parryAt: -99, lastPress: -99, buffer: null, think: 1.2, combo: 0, atk: null, resolved: false, dodged: false,
+    recoverT: 0.35, chain: 0, chainT: 0, glint: null, glinted: false, counter: false, wantSwitch: false, flash: 0, ai: o.ai || null,
+    tipW: { x: o.x, y: GROUND - 120 }, handW: { x: o.x, y: GROUND - 100 },
+  };
+}
+function setState(f, s) { f.state = s; f.t = 0; }
+function poseFor(f) {
+  const line = f.atk ? f.atk.line : f.line;
+  switch (f.state) {
+    case 'windup': return line === 'high' ? P.windHigh : P.windLow;
+    case 'strike': return line === 'high' ? P.strikeHigh : P.strikeLow;
+    case 'recover': return f.t < 0.08 ? (line === 'high' ? P.strikeHigh : P.strikeLow) : (f.guard === 'low' ? P.guardLow : P.guardHigh);
+    case 'overextended': return line === 'high' ? P.strikeHigh : P.strikeLow;
+    case 'block': return P.parry;
+    case 'guardHit': return f.guard === 'low' ? P.guardLow : P.guardHigh;
+    case 'hurt': return P.hurt;
+    case 'stagger': case 'parried': return P.stagger;
+    case 'broken': return P.broken;
+    case 'dodge': return P.dodge;
+    case 'kneel': case 'down': return P.kneel;
+    case 'switch': return f.guard === 'high' ? P.guardLow : P.guardHigh; // moving toward the new guard
+    default: return f.guard === 'low' ? P.guardLow : P.guardHigh;
+  }
+}
+function animate(f, dt) {
+  f.clock += dt;
+  const target = poseFor(f);
+  let speed = 14;
+  if (f.state === 'strike') speed = 42;
+  else if (f.state === 'windup') speed = f.ai ? 7 : 30;
+  else if (f.state === 'block' || f.state === 'dodge') speed = 30;
+  else if (f.state === 'kneel' || f.state === 'down') speed = 5;
+  const k = 1 - Math.exp(-dt * speed);
+  for (const key of POSE_KEYS) f.pose[key] = lerp(f.pose[key], target[key], k);
+  if (f.walking) f.walk += dt * 9; else f.walk = lerp(f.walk, Math.round(f.walk / Math.PI) * Math.PI, 1 - Math.exp(-dt * 10));
+  f.flash = Math.max(0, f.flash - dt);
+}
+
+function ell(g, x, y, rx, ry) { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, TAU); g.fill(); }
+function path(pts, w, col) {
+  ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.stroke();
+}
+function limb(pts, w, col) { path(pts, w + 4, INK); path(pts, w, col); }
+
+function drawFighter(f) {
+  const s = f.scale, c = f.look;
+  const p = { ...f.pose };
+  // walking and breathing on top of the pose
+  const sw = Math.sin(f.walk) * 0.28;
+  p.fT += sw; p.bT -= sw; p.fS += sw * 0.5; p.bS -= sw * 0.5;
+  if (f.state !== 'kneel' && f.state !== 'down') p.lean += Math.sin(f.clock * 2.1) * 0.02;
+  const TH = 46 * s, SH = 46 * s, TO = 62 * s, HR = 13 * s, UA = 29 * s, FA = 27 * s, SWL = (c.wood ? 92 : 104) * s;
+  const ext = (a, b) => Math.cos(a) * TH + Math.cos(b) * SH;
+  const hipY = GROUND - Math.max(ext(p.fT, p.fS), ext(p.bT, p.bS)) - 2;
+  const hip = { x: 0, y: hipY };
+  const leg = (a, b) => { const k = { x: Math.sin(a) * TH, y: hipY + Math.cos(a) * TH }; return [k, { x: k.x + Math.sin(b) * SH, y: k.y + Math.cos(b) * SH }]; };
+  const dir = { x: Math.sin(p.lean), y: -Math.cos(p.lean) }, nrm = { x: Math.cos(p.lean), y: Math.sin(p.lean) };
+  const sh = { x: dir.x * TO, y: hipY + dir.y * TO };
+  const hd = { x: sh.x + dir.x * (HR + 7 * s), y: sh.y + dir.y * (HR + 7 * s) };
+  const arm = (u, fo) => { const e = { x: sh.x + Math.sin(u) * UA, y: sh.y + Math.cos(u) * UA }; return [e, { x: e.x + Math.sin(fo) * FA, y: e.y + Math.cos(fo) * FA }]; };
+  const [bk, bf] = leg(p.bT, p.bS), [fk, ff] = leg(p.fT, p.fS), [oe, oh] = arm(p.oU, p.oF), [se, hand] = arm(p.sU, p.sF);
+  const tip = { x: hand.x + Math.sin(p.sw) * SWL, y: hand.y + Math.cos(p.sw) * SWL };
+  f.tipW = { x: f.x + tip.x * f.facing, y: tip.y };
+  f.handW = { x: f.x + hand.x * f.facing, y: hand.y };
+  f.headY = hd.y;
+  if (f.state === 'strike') { f.trail.push({ x: f.tipW.x, y: f.tipW.y, hx: f.handW.x, hy: f.handW.y }); if (f.trail.length > 8) f.trail.shift(); }
+  else if (f.trail.length) f.trail.splice(0, 2);
+
+  ctx.save(); ctx.translate(f.x, 0); ctx.scale(f.facing, 1);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.fillStyle = 'rgba(25,15,8,0.3)'; ell(ctx, (bf.x + ff.x) / 2, GROUND + 3, 46 * s, 8 * s);
+  // cape
+  if (c.cape) {
+    const sway = Math.sin(f.clock * 2.2) * 6 - f.vx * f.facing * 0.03;
+    ctx.fillStyle = c.cape; ctx.strokeStyle = INK; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(sh.x - 4 * s, sh.y + 2);
+    ctx.quadraticCurveTo(sh.x - 40 * s + sway, hipY - 10, sh.x - 58 * s + sway * 1.5, hipY + 34 * s);
+    ctx.lineTo(sh.x - 30 * s + sway, hipY + 40 * s);
+    ctx.quadraticCurveTo(sh.x - 12 * s, hipY, sh.x + 6 * s, sh.y + 6);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  // back leg, back arm
+  limb([hip, bk, bf], 12 * s, c.legDark);
+  ctx.fillStyle = INK; ell(ctx, bf.x + 5 * s, bf.y - 2, 10 * s, 4.5 * s);
+  limb([sh, oe, oh], 9 * s, c.clothDark);
+  ctx.fillStyle = c.skin; ell(ctx, oh.x, oh.y, 4.5 * s, 4.5 * s);
+  // front leg
+  limb([hip, fk, ff], 12 * s, c.leg);
+  ctx.fillStyle = INK; ell(ctx, ff.x + 5 * s, ff.y - 2, 10 * s, 4.5 * s);
+  // chokha skirt
+  const hF = { x: hip.x + nrm.x * 13 * s, y: hip.y + nrm.y * 13 * s }, hB = { x: hip.x - nrm.x * 13 * s, y: hip.y - nrm.y * 13 * s };
+  ctx.fillStyle = c.cloth; ctx.strokeStyle = INK; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(hF.x, hF.y);
+  ctx.lineTo(fk.x + 9 * s, fk.y + 10 * s); ctx.lineTo(bk.x - 9 * s, bk.y + 10 * s); ctx.lineTo(hB.x, hB.y);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  // torso
+  const sF = { x: sh.x + nrm.x * 16 * s, y: sh.y + nrm.y * 16 * s }, sB = { x: sh.x - nrm.x * 16 * s, y: sh.y - nrm.y * 16 * s };
+  const tg = ctx.createLinearGradient(sB.x, sB.y, sF.x, sF.y);
+  tg.addColorStop(0, c.clothDark); tg.addColorStop(1, c.cloth);
+  ctx.fillStyle = tg; ctx.beginPath(); ctx.moveTo(hF.x, hF.y); ctx.lineTo(sF.x, sF.y); ctx.lineTo(sB.x, sB.y); ctx.lineTo(hB.x, hB.y); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // belt and gazyri (cartridge pockets on the chest)
+  path([hB, hF], 4 * s, c.trim);
+  ctx.strokeStyle = c.trim; ctx.lineWidth = 2 * s;
+  for (let i = 0; i < 4; i++) {
+    const a = 0.55 + i * 0.07, bx = hip.x + dir.x * TO * a + nrm.x * 9 * s, by = hip.y + dir.y * TO * a + nrm.y * 9 * s;
+    ctx.beginPath(); ctx.moveTo(bx - nrm.x * 3 * s, by - nrm.y * 3 * s); ctx.lineTo(bx + nrm.x * 4 * s, by + nrm.y * 4 * s); ctx.stroke();
+  }
+  // head
+  ctx.fillStyle = c.skin; ctx.strokeStyle = INK; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(hd.x, hd.y, HR, 0, TAU); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = c.hair; ctx.beginPath(); ctx.arc(hd.x - 2 * s, hd.y - 1, HR, Math.PI * 0.9, Math.PI * 1.55); ctx.lineTo(hd.x - 2 * s, hd.y); ctx.fill();
+  if (c.beard) { ctx.fillStyle = c.hair; ctx.beginPath(); ctx.arc(hd.x + 3 * s, hd.y + 5 * s, 9 * s, 0.1, Math.PI * 0.95); ctx.fill(); }
+  ctx.fillStyle = INK; ell(ctx, hd.x + HR * 0.5, hd.y - 2 * s, 1.8 * s, 1.8 * s);
+  if (c.hat === 'helm') {
+    ctx.fillStyle = '#6d6f73'; ctx.beginPath();
+    ctx.moveTo(hd.x - HR - 2, hd.y - 3 * s); ctx.quadraticCurveTo(hd.x - HR, hd.y - HR * 1.4, hd.x, hd.y - HR * 2.1);
+    ctx.quadraticCurveTo(hd.x + HR, hd.y - HR * 1.4, hd.x + HR + 2, hd.y - 3 * s); ctx.closePath(); ctx.fill(); ctx.stroke();
+    path([{ x: hd.x - HR - 2, y: hd.y - 3 * s }, { x: hd.x + HR + 2, y: hd.y - 3 * s }], 3 * s, c.trim);
+  } else if (c.hat === 'cap') {
+    ctx.fillStyle = '#2a211b'; ctx.beginPath(); ctx.ellipse(hd.x, hd.y - HR * 0.85, HR + 3, HR * 0.75, 0, Math.PI, TAU); ctx.lineTo(hd.x + HR + 3, hd.y - HR * 0.5); ctx.lineTo(hd.x - HR - 3, hd.y - HR * 0.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+  } else if (c.hat === 'scarf') {
+    const sway = Math.sin(f.clock * 3) * 5;
+    ctx.fillStyle = '#5a3a28'; ctx.beginPath(); ctx.arc(hd.x, hd.y - 1, HR + 1, Math.PI * 1.02, Math.PI * 1.98); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(hd.x - HR, hd.y - 4); ctx.quadraticCurveTo(hd.x - HR - 14, hd.y + sway, hd.x - HR - 24, hd.y + 10 + sway); ctx.lineTo(hd.x - HR - 16, hd.y + 4 + sway); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#5a3a28'; ctx.fillRect(hd.x - 2, hd.y + 3 * s, HR + 3, 6 * s);
+  }
+  // sword arm
+  limb([sh, se, hand], 9 * s, c.cloth);
+  // sword
+  path([hand, tip], 8 * s, INK);
+  path([hand, tip], 4.5 * s, c.blade);
+  if (!c.wood) { ctx.globalAlpha = 0.7; path([{ x: lerp(hand.x, tip.x, 0.15), y: lerp(hand.y, tip.y, 0.15) }, tip], 1.4, '#ffffff'); ctx.globalAlpha = 1; }
+  const gx = -Math.cos(p.sw) * 8 * s, gy = Math.sin(p.sw) * 8 * s;
+  path([{ x: hand.x - gx, y: hand.y - gy }, { x: hand.x + gx, y: hand.y + gy }], 4 * s, c.trim);
+  ctx.fillStyle = c.skin; ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(hand.x, hand.y, 5 * s, 0, TAU); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
+/* ---------- game state ---------- */
+let scene = 'title', sceneT = 0, duelIdx = 0, theme = THEMES.dusk, backdrop = makeBackdrop(THEMES.dusk, 3);
+let grass = makeGrass(THEMES.dusk), leaves = makeLeaves(THEMES.dusk);
+let player = null, foe = null, particles = [], texts = [], hints = [], seen = {}, stats = null;
+let now = 0, slowT = 0, shake = 0, endInfo = null, redFlash = 0;
+let ledger = [];
+try { ledger = JSON.parse(localStorage.getItem('tigersSkin.ledger') || '[]'); } catch (e) { ledger = []; }
+function saveLedger() { try { localStorage.setItem('tigersSkin.ledger', JSON.stringify(ledger.slice(-6))); } catch (e) { } }
+
+// title screen standoff
+const demo = [makeFighter({ name: 'Avtandil', look: 'avtandil', x: 470, facing: 1, hp: 1 }), makeFighter({ name: 'Chief', look: 'chief', x: 810, facing: -1, hp: 1, scale: 1.12 })];
+demo[1].guard = 'low';
+
+function startDuel(i) {
+  duelIdx = i; const D = DUELS[i];
+  theme = THEMES[D.theme]; backdrop = makeBackdrop(theme, 11 + i * 7); grass = makeGrass(theme); leaves = makeLeaves(theme);
+  player = makeFighter({ name: 'Avtandil', look: 'avtandil', x: 440, facing: 1, hp: 100 });
+  foe = makeFighter({ name: D.foe.name, look: D.foe.look, x: 840, facing: -1, hp: D.foe.hp, comp: D.foe.comp, scale: D.foe.scale, ai: D.foe.ai });
+  particles = []; texts = []; hints = []; seen = {}; stats = { parries: 0, hitsTaken: 0, cuts: 0, time: 0 };
+  now = 0; slowT = 0; shake = 0; endInfo = null; redFlash = 0;
+  scene = 'intro'; sceneT = 0;
+}
+
+/* ---------- effects ---------- */
+function sparks(x, y, n, col, speed = 380) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * TAU, v = speed * (0.3 + Math.random());
+    particles.push({ k: 'spark', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 80, life: 0.25 + Math.random() * 0.3, t: 0, col });
+  }
+}
+function dust(x, n) {
+  for (let i = 0; i < n; i++) particles.push({ k: 'dust', x: x + (Math.random() - 0.5) * 40, y: GROUND - 4, vx: (Math.random() - 0.5) * 90, vy: -20 - Math.random() * 40, life: 0.6 + Math.random() * 0.5, t: 0, r: 8 + Math.random() * 12 });
+}
+function slash(x, y, a) { particles.push({ k: 'slash', x, y, a, life: 0.22, t: 0 }); }
+function floatText(x, y, text, col, size = 30) { texts.push({ x, y, text, col, size, t: 0, life: 1.1 }); }
+function hint(key, text, dur = 3.4) { if (seen[key]) return; seen[key] = true; hints.push({ text, t: 0, dur }); }
+function slowmo(t) { slowT = Math.max(slowT, t); }
+
+/* ---------- combat ---------- */
+const P_REACH = 132, PARRY_WINDOW = 0.22, LINE_Y = { high: 150, low: 70 };
+
+function damage(e, n, x, y) {
+  e.hp = Math.max(0, e.hp - n); e.flash = 0.15; shake = Math.max(shake, 7);
+  sfx(e.look.wood ? 'wood' : 'hit'); sparks(x, y, 8, '#fff1d6', 260); slash(x, y, -0.6 + Math.random() * 1.2);
+  if (e.hp <= 0) {
+    setState(e, 'kneel'); e.vx = 0; slowmo(0.6); sfx('win');
+    floatText(e.x, GROUND - 230, DUELS[duelIdx].spar ? 'He yields' : 'Defeated', '#f6e2b0', 38);
+  }
+}
+function breakGuard(e) {
+  setState(e, 'broken'); e.combo = 0; e.comp = 0; sfx('break'); slowmo(0.15);
+  floatText(e.x, GROUND - 230, 'Guard broken', '#ffd76a', 34);
+  hint('broken', 'His guard is broken. Strike now, while he recovers!');
+}
+function resolvePlayerHit(p, e) {
+  stats.cuts++;
+  const d = Math.abs(e.x - p.x);
+  if (d > P_REACH * (e.scale > 1 ? 1.05 : 1) || e.state === 'kneel') return;
+  const x = (p.x + e.x) / 2 + 10, y = GROUND - LINE_Y[p.line];
+  if (e.state === 'broken') { damage(e, 24, x, y); return; }
+  if (e.state === 'parried' || e.state === 'overextended') { damage(e, 18, x, y); e.comp -= 8; if (e.hp > 0 && e.state === 'overextended') setState(e, 'hurt'); return; }
+  const committed = e.state === 'windup' || e.state === 'strike' || e.state === 'recover';
+  // after two clean hits in a row he deflects the third and answers at once: no stun-locking
+  if (e.chain >= 2 && !(e.state === 'windup' && e.atk && e.atk.heavy)) {
+    e.chain = 0; sfx(e.look.wood ? 'wood' : 'clang'); sparks(x, y, 12, '#ffd76a');
+    e.comp -= 4; e.compDelay = 2.2; e.guard = p.line;
+    floatText(x, y - 40, 'Deflected', '#e9d9b8', 22);
+    hint('deflect', 'He deflects a third cut in a row. Mix in parries and dodges.');
+    startAttack(e, 0, 0.7);
+    return;
+  }
+  if (!committed && e.state !== 'hurt' && e.guard === p.line) {
+    sfx(e.look.wood ? 'wood' : 'block'); sparks(x, y, 10, '#ffd76a'); setState(e, 'guardHit');
+    e.comp -= 12; e.compDelay = 2.2;
+    floatText(x, y - 40, 'Blocked', '#e9d9b8', 22);
+    const other = p.line === 'high' ? 'low' : 'high', key = p.line === 'high' ? 'K' : 'J';
+    hint('blocked', `Blocked. His guard is ${p.line.toUpperCase()}. Cut ${other} instead (${key}).`);
+    if (Math.random() < e.ai.aggro * 0.5) e.counter = true;
+    if (e.comp <= 0) breakGuard(e);
+    return;
+  }
+  const armored = e.state === 'windup' && e.atk && e.atk.heavy;
+  damage(e, 11, x, y); e.comp -= 5; e.compDelay = 2.2; e.chain++; e.chainT = 1.4;
+  if (e.hp <= 0) return;
+  if (!armored) { setState(e, 'hurt'); e.combo = 0; }
+  else floatText(e.x, GROUND - 230, 'He does not flinch!', '#ff8a6a', 24);
+  if (Math.random() < 0.5) e.wantSwitch = true;
+  else if (Math.random() < 0.5) e.guard = p.line; // he learns where you cut
+  if (e.comp <= 0) breakGuard(e);
+}
+function resolveFoeHit(e, p) {
+  const ai = e.ai, heavy = e.atk.heavy, d = Math.abs(p.x - e.x);
+  const x = (p.x + e.x) / 2 - 10, y = GROUND - LINE_Y[e.atk.line];
+  if (p.state === 'down') return;
+  if (d > ai.reach + 12) { if (heavy) e.dodged = true; return; }
+  if (p.invuln > 0) { e.dodged = true; if (heavy) { floatText(p.x, GROUND - 220, 'Dodged', '#e9d9b8', 24); } return; }
+  const canGuard = p.state === 'idle' || p.state === 'block';
+  if (!heavy && canGuard && now - p.parryAt <= PARRY_WINDOW) {
+    sfx('parry'); sparks(x, y, 26, '#ffe7a0', 520); slowmo(0.3); shake = Math.max(shake, 10);
+    setState(p, 'block'); stats.parries++;
+    setState(e, 'parried'); e.combo = 0; e.comp -= 30; e.compDelay = 2.6;
+    floatText(x, y - 50, 'Parry!', '#ffd76a', 40);
+    hint('parried', 'Perfect parry! He is off balance. Strike back now.');
+    if (e.comp <= 0) breakGuard(e);
+    return;
+  }
+  if (!heavy && p.state === 'block') {
+    sfx(e.look.wood ? 'wood' : 'block'); sparks(x, y, 8, '#ffd76a', 260);
+    p.hp = Math.max(0, p.hp - Math.ceil(ai.dmg * 0.15)); p.vx = -p.facing * 160;
+    if (duelIdx > 0) hint('blockonly', 'Blocking holds him off. A well-timed tap of L parries and opens him up.');
+    if (p.hp <= 0) playerDown(p);
+    return;
+  }
+  if (heavy && (p.state === 'block' || canGuard && now - p.parryAt <= PARRY_WINDOW)) {
+    floatText(p.x, GROUND - 220, 'Unblockable!', '#ff6a4a', 28);
+  }
+  hurtPlayer(p, heavy ? ai.heavyDmg : ai.dmg, heavy, x, y);
+}
+function hurtPlayer(p, n, heavy, x, y) {
+  p.hp = Math.max(0, p.hp - n); stats.hitsTaken++; redFlash = 0.35; shake = Math.max(shake, heavy ? 14 : 8);
+  sfx('hit'); sparks(x, y, 10, '#ffb0a0', 280); slash(x, y, 0.4);
+  p.buffer = null;
+  if (p.hp <= 0) { playerDown(p); return; }
+  setState(p, heavy ? 'stagger' : 'hurt'); p.vx = -p.facing * (heavy ? 320 : 140);
+}
+function playerDown(p) { setState(p, 'down'); p.vx = 0; sfx('lose'); slowmo(0.5); }
+
+function startAttack(e, combo, mul = 1) {
+  const ai = e.ai, heavy = mul === 1 && Math.random() < ai.heavyChance;
+  e.atk = { heavy, line: Math.random() < 0.5 ? 'high' : 'low', wind: (heavy ? rand(ai.heavyWind) : rand(ai.wind)) * mul };
+  e.combo = combo; e.resolved = false; e.dodged = false; e.glint = null; e.glinted = false;
+  setState(e, 'windup');
+}
+
+function updatePlayer(p, e, dt) {
+  p.t += dt; p.invuln = Math.max(0, p.invuln - dt); p.dodgeCd = Math.max(0, p.dodgeCd - dt);
+  const left = down['a'] || down['arrowleft'], right = down['d'] || down['arrowright'];
+  if (p.state === 'down') { p.vx = 0; p.walking = false; return; }
+  if (hit['l']) {
+    if (now - p.lastPress < 0.35) { p.parryAt = -99; hint('mash', 'Don\'t mash L. One well-timed tap parries.'); }
+    else p.parryAt = now;
+    p.lastPress = now;
+  }
+  if (hit['j']) p.buffer = { line: 'high', at: now };
+  if (hit['k']) p.buffer = { line: 'low', at: now };
+  if (hit[' ']) p.buffer = { dodge: true, at: now };
+  if (p.buffer && now - p.buffer.at > 0.25) p.buffer = null;
+  const free = p.state === 'idle' || p.state === 'block';
+  if (free && p.buffer) {
+    const b = p.buffer; p.buffer = null;
+    if (b.dodge) {
+      if (p.dodgeCd <= 0) { setState(p, 'dodge'); p.invuln = 0.24; p.dodgeCd = 0.55; p.vx = -p.facing * 560; sfx('dodge'); dust(p.x, 5); }
+    } else { p.line = b.line; setState(p, 'windup'); }
+  }
+  p.walking = false;
+  switch (p.state) {
+    case 'idle': case 'block':
+      if (down['l']) { if (p.state !== 'block') setState(p, 'block'); p.vx = 0; }
+      else {
+        if (p.state === 'block') setState(p, 'idle');
+        const dir = (right ? 1 : 0) - (left ? 1 : 0);
+        p.vx = dir * 230; p.walking = dir !== 0;
+      }
+      break;
+    case 'windup': p.vx = 0; if (p.t >= 0.11) { setState(p, 'strike'); p.vx = p.facing * 280; sfx('swish'); resolvePlayerHit(p, e); } break;
+    case 'strike': p.vx *= Math.pow(0.001, dt); if (p.t >= 0.12) setState(p, 'recover'); break;
+    case 'recover': p.vx = 0; if (p.t >= 0.2) setState(p, 'idle'); break;
+    case 'dodge': p.vx *= Math.pow(0.02, dt); if (p.t >= 0.3) setState(p, 'idle'); break;
+    case 'hurt': p.vx *= Math.pow(0.01, dt); if (p.t >= 0.32) setState(p, 'idle'); break;
+    case 'stagger': p.vx *= Math.pow(0.01, dt); if (p.t >= 0.7) setState(p, 'idle'); break;
+  }
+  p.x += p.vx * dt;
+}
+function updateFoe(e, p, dt) {
+  const ai = e.ai; e.t += dt;
+  if (e.chainT > 0) { e.chainT -= dt; if (e.chainT <= 0) e.chain = 0; }
+  if (e.compDelay > 0) e.compDelay -= dt;
+  else if (e.state !== 'broken' && e.state !== 'kneel') e.comp = Math.min(e.maxComp, e.comp + ai.compRegen * dt);
+  const d = Math.abs(p.x - e.x);
+  e.walking = false;
+  if (p.state === 'down' && e.state !== 'kneel') { if (e.state !== 'idle') setState(e, 'idle'); e.vx = 0; e.x += 0; return; }
+  switch (e.state) {
+    case 'idle': {
+      const want = ai.reach - 18;
+      let dir = 0; if (d > want + 25) dir = 1; else if (d < want - 40) dir = -1;
+      e.vx = dir * e.facing * ai.speed; e.walking = dir !== 0;
+      e.think -= dt;
+      if (e.counter) { e.counter = false; if (d < ai.reach + 20) { startAttack(e, 0, 0.75); break; } }
+      if (e.think <= 0) {
+        e.think = rand(ai.think);
+        if (e.wantSwitch || Math.random() < ai.switch) { e.wantSwitch = false; setState(e, 'switch'); }
+        else if (d < ai.reach + 50 && Math.random() < ai.aggro) startAttack(e, ai.combo > 0 && Math.random() < ai.comboChance ? ai.combo : 0);
+      }
+      break;
+    }
+    case 'switch': e.vx = 0; if (e.t >= 0.3) { e.guard = e.guard === 'high' ? 'low' : 'high'; setState(e, 'idle'); } break;
+    case 'guardHit': e.vx = -e.facing * 40; if (e.t >= 0.2) setState(e, 'idle'); break;
+    case 'windup': {
+      e.vx = e.atk.heavy ? e.facing * 25 : 0;
+      const lead = Math.min(0.26, e.atk.wind * 0.5);
+      if (!e.glinted && e.t >= e.atk.wind - lead) {
+        e.glinted = true; e.glint = { t: 0, heavy: e.atk.heavy };
+        if (e.atk.heavy) { sfx('warn'); hint('red', 'Red glint: this blow cannot be blocked. Dodge back with Space!'); }
+        else { sfx('glint'); if (duelIdx > 0) hint('gold', 'Gold glint: tap L just as the blow lands to parry.'); else hint('goldspar', 'He is about to strike. Hold L to block, or tap it on the gold glint to parry.'); }
+      }
+      if (e.t >= e.atk.wind) { setState(e, 'strike'); e.vx = e.facing * 320; sfx('swish'); }
+      break;
+    }
+    case 'strike':
+      e.vx *= Math.pow(0.001, dt);
+      if (!e.resolved && e.t >= 0.05) { e.resolved = true; resolveFoeHit(e, p); }
+      if (e.state === 'strike' && e.t >= 0.15) {
+        if (e.dodged && e.atk.heavy) { setState(e, 'overextended'); floatText(e.x, GROUND - 230, 'Opening!', '#ffd76a', 30); hint('opening', 'He overreached. Punish him while he recovers!'); }
+        else if (e.combo > 0) { startAttack(e, e.combo - 1, 0.7); }
+        else { e.recoverT = e.atk.heavy ? 0.55 : 0.38; setState(e, 'recover'); }
+      }
+      break;
+    case 'recover': e.vx = 0; if (e.t >= e.recoverT) setState(e, 'idle'); break;
+    case 'overextended': e.vx = 0; if (e.t >= 0.95) setState(e, 'idle'); break;
+    case 'hurt': e.vx = -e.facing * 70; if (e.t >= 0.3) setState(e, 'idle'); break;
+    case 'parried': e.vx = -e.facing * 40 * Math.max(0, 1 - e.t * 3); if (e.t >= 1.0) setState(e, 'idle'); break;
+    case 'broken': e.vx = 0; if (e.t >= 1.8) { e.comp = e.maxComp * 0.6; setState(e, 'idle'); } break;
+    case 'kneel': e.vx = 0; break;
+  }
+  e.x += e.vx * dt;
+  if (e.glint) { e.glint.t += dt; if (e.glint.t > 0.4) e.glint = null; }
+}
+
+function updateFight(dt, realDt) {
+  const p = player, e = foe;
+  now += dt; stats.time += dt;
+  updatePlayer(p, e, dt);
+  updateFoe(e, p, dt);
+  // spacing: the two never pass through each other
+  const gap = 92 * Math.max(1, e.scale);
+  if (e.x - p.x < gap) { const mid = (e.x + p.x) / 2; p.x = mid - gap / 2; e.x = mid + gap / 2; }
+  p.x = clamp(p.x, 70, W - 70 - gap); e.x = clamp(e.x, 70 + gap, W - 70);
+  animate(p, dt); animate(e, dt);
+  // end conditions
+  if (e.state === 'kneel' && e.t > 1.4 && !endInfo) { endInfo = { result: 'win', choice: null, line: '' }; scene = 'end'; sceneT = 0; }
+  if (p.state === 'down' && p.t > 1.6 && !endInfo) { endInfo = { result: 'lose' }; scene = 'end'; sceneT = 0; }
+  if (sceneT > 0.6 && !seen.lesson) hint('lesson', DUELS[duelIdx].lesson, 5);
+  if (duelIdx === 0 && sceneT > 9) hint('blockhelp', 'Hold L to block his cuts. Watch his sword to see which line he guards.');
+}
+
+function updateAmbient(dt) {
+  for (const l of leaves) {
+    l.x += (theme.wind * 70 + Math.sin(l.ph + l.y * 0.01) * 20) * dt; l.y += (l.vy + Math.sin(sceneT * 2 + l.ph) * 15) * dt; l.rot += l.vr * dt;
+    if (l.x > W + 20) l.x = -20; if (l.y > H) { l.y = -10; l.x = Math.random() * W; }
+  }
+  for (const pt of particles) {
+    pt.t += dt;
+    if (pt.k === 'spark') { pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 900 * dt; pt.vx *= 0.96; }
+    if (pt.k === 'dust') { pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.r += 20 * dt; }
+  }
+  particles = particles.filter(p => p.t < p.life);
+  for (const t of texts) { t.t += dt; t.y -= 30 * dt; }
+  texts = texts.filter(t => t.t < t.life);
+  if (hints.length) { hints[0].t += dt; if (hints[0].t > hints[0].dur) hints.shift(); }
+}
+
+/* ---------- drawing the world ---------- */
+function drawGrass(list, t) {
+  ctx.lineCap = 'round';
+  for (const b of list) {
+    const bend = Math.sin(t * 1.6 + b.ph + b.x * 0.004) * b.h * 0.22 + theme.wind * b.h * 0.25;
+    ctx.strokeStyle = b.col; ctx.lineWidth = b.w;
+    ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.quadraticCurveTo(b.x + bend * 0.3, b.y - b.h * 0.6, b.x + bend, b.y - b.h); ctx.stroke();
+  }
+}
+function drawLeaves() {
+  ctx.fillStyle = theme.leaf;
+  for (const l of leaves) {
+    ctx.save(); ctx.translate(l.x, l.y); ctx.rotate(l.rot); ctx.globalAlpha = 0.8;
+    ctx.beginPath(); ctx.ellipse(0, 0, l.s * 1.8, l.s, 0, 0, TAU); ctx.fill(); ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawGlint(f) {
+  if (!f.glint) return;
+  const g = f.glint, k = g.t / 0.4, x = f.tipW.x, y = f.tipW.y;
+  const col = g.heavy ? '255,70,45' : '255,215,110';
+  const R = (g.heavy ? 46 : 36) * (1 - k * 0.6);
+  const rg = ctx.createRadialGradient(x, y, 0, x, y, R * 1.6);
+  rg.addColorStop(0, `rgba(${col},${0.9 * (1 - k)})`); rg.addColorStop(1, `rgba(${col},0)`);
+  ctx.fillStyle = rg; ctx.fillRect(x - R * 2, y - R * 2, R * 4, R * 4);
+  ctx.strokeStyle = `rgba(255,255,240,${1 - k})`; ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + k; ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * R, y + Math.sin(a) * R); }
+  ctx.stroke();
+}
+function drawTrail(f, col) {
+  const tr = f.trail; if (tr.length < 2) return;
+  ctx.fillStyle = col;
+  for (let i = 1; i < tr.length; i++) {
+    ctx.globalAlpha = 0.12 + 0.35 * i / tr.length;
+    ctx.beginPath(); ctx.moveTo(tr[i - 1].x, tr[i - 1].y); ctx.lineTo(tr[i].x, tr[i].y);
+    ctx.lineTo(lerp(tr[i].hx, tr[i].x, 0.45), lerp(tr[i].hy, tr[i].y, 0.45)); ctx.lineTo(lerp(tr[i - 1].hx, tr[i - 1].x, 0.45), lerp(tr[i - 1].hy, tr[i - 1].y, 0.45));
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawParticles() {
+  ctx.lineCap = 'round';
+  for (const p of particles) {
+    const k = p.t / p.life;
+    if (p.k === 'spark') { ctx.strokeStyle = p.col; ctx.globalAlpha = 1 - k; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.025, p.y - p.vy * 0.025); ctx.stroke(); }
+    else if (p.k === 'dust') { ctx.fillStyle = theme.gLight; ctx.globalAlpha = 0.35 * (1 - k); ell(ctx, p.x, p.y, p.r, p.r * 0.6); }
+    else if (p.k === 'slash') {
+      ctx.globalAlpha = 1 - k; ctx.strokeStyle = '#fff8e8'; ctx.lineWidth = 5 * (1 - k) + 1;
+      const L = 70 + 40 * k;
+      ctx.beginPath(); ctx.moveTo(p.x - Math.cos(p.a) * L, p.y - Math.sin(p.a) * L); ctx.lineTo(p.x + Math.cos(p.a) * L, p.y + Math.sin(p.a) * L); ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+function drawGuardMark(e) {
+  if (e.state === 'kneel') return;
+  const x = e.x, y = (e.headY || GROUND - 190) - 52;
+  const broken = e.state === 'broken';
+  const seg = (yy, on) => {
+    ctx.fillStyle = broken ? 'rgba(255,90,60,0.25)' : on ? 'rgba(246,226,176,0.95)' : 'rgba(30,20,14,0.45)';
+    ctx.strokeStyle = INK; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(x - 8, yy, 16, 13, 4); ctx.fill(); ctx.stroke();
+  };
+  const switching = e.state === 'switch' && Math.floor(e.t * 16) % 2 === 0;
+  seg(y, !switching && e.guard === 'high'); seg(y + 16, !switching && e.guard === 'low');
+}
+function drawWorld(fighters, effects = true) {
+  ctx.drawImage(backdrop, 0, 0);
+  drawGrass(grass.back, sceneT);
+  for (const f of fighters) drawFighter(f);
+  if (effects) {
+    drawTrail(player, 'rgba(255,244,214,1)'); drawTrail(foe, 'rgba(255,214,190,1)');
+    drawGlint(foe); drawParticles();
+  }
+  drawGrass(grass.front, sceneT);
+  drawLeaves();
+  ctx.save(); ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = 0.6; ctx.drawImage(PAPER, 0, 0, W, H); ctx.restore();
+  ctx.drawImage(VIGNETTE, 0, 0);
+}
+
+/* ---------- UI ---------- */
+function text(str, x, y, size, col, align = 'center', italic = false, weight = '') {
+  ctx.font = `${italic ? 'italic ' : ''}${weight} ${size}px Georgia, 'Times New Roman', serif`;
+  ctx.textAlign = align; ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(18,10,6,0.85)'; ctx.lineWidth = Math.max(3, size / 7);
+  ctx.strokeText(str, x, y); ctx.fillStyle = col; ctx.fillText(str, x, y);
+}
+function brushBar(x, y, w, frac, col, thick = 12, rtl = false) {
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(18,10,6,0.8)'; ctx.lineWidth = thick + 6; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w, y); ctx.stroke();
+  ctx.strokeStyle = 'rgba(80,60,45,0.6)'; ctx.lineWidth = thick; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w, y); ctx.stroke();
+  if (frac <= 0) return;
+  ctx.strokeStyle = col; ctx.beginPath();
+  if (rtl) { ctx.moveTo(x + w, y); ctx.lineTo(x + w - w * frac, y); } else { ctx.moveTo(x, y); ctx.lineTo(x + w * frac, y); }
+  ctx.stroke();
+}
+function drawHUD(full = true) {
+  const p = player, e = foe;
+  text('Avtandil', 60, 44, 24, '#f6e8cc', 'left', true);
+  brushBar(60, 76, 380, p.hp / p.maxHp, '#b8352a', 14);
+  text(e.name, W - 60, 44, 24, '#f6e8cc', 'right', true);
+  brushBar(W - 440, 76, 380, e.hp / e.maxHp, '#b8352a', 14, true);
+  brushBar(W - 440, 100, 380, clamp(e.comp, 0, e.maxComp) / e.maxComp, e.state === 'broken' ? '#ff7a4a' : '#d9a441', 7, true);
+  text('guard', W - 448, 100, 14, '#d8c7a6', 'right', true);
+  drawGuardMark(e);
+  if (!full) return;
+  // controls
+  ctx.fillStyle = 'rgba(18,10,6,0.45)'; ctx.beginPath(); ctx.roundRect(40, H - 54, 760, 34, 10); ctx.fill();
+  text('A / D  move     J  high cut     K  low cut     L  parry (tap) / block (hold)     Space  dodge     Esc  menu', 420, H - 37, 15, '#efe2c8');
+  // hint banner
+  if (hints.length) {
+    const h = hints[0], a = Math.min(1, h.t * 4, (h.dur - h.t) * 3);
+    ctx.globalAlpha = a;
+    ctx.font = 'italic 24px Georgia, serif'; const w = ctx.measureText(h.text).width + 60;
+    ctx.fillStyle = 'rgba(18,10,6,0.62)'; ctx.beginPath(); ctx.roundRect(W / 2 - w / 2, 128, w, 48, 14); ctx.fill();
+    text(h.text, W / 2, 153, 24, '#fbe9c2', 'center', true);
+    ctx.globalAlpha = 1;
+  }
+  for (const t of texts) { ctx.globalAlpha = 1 - Math.max(0, (t.t - 0.6) / 0.5); text(t.text, t.x, t.y, t.size, t.col, 'center', true, '600'); }
+  ctx.globalAlpha = 1;
+  if (redFlash > 0) { ctx.fillStyle = `rgba(160,20,10,${redFlash * 0.5})`; ctx.fillRect(0, 0, W, H); }
+}
+function panel(x, y, w, h, a = 0.62) { ctx.fillStyle = `rgba(18,10,6,${a})`; ctx.beginPath(); ctx.roundRect(x, y, w, h, 18); ctx.fill(); ctx.strokeStyle = 'rgba(217,164,65,0.6)'; ctx.lineWidth = 2; ctx.stroke(); }
+function inBox(pt, x, y, w, h) { return pt && pt.x >= x && pt.x <= x + w && pt.y >= y && pt.y <= y + h; }
+
+const CARD = i => ({ x: 120 + i * 360, y: 230, w: 320, h: 300 });
+function drawSelect() {
+  text('Choose a duel', W / 2, 120, 44, '#f6e2b0', 'center', true);
+  text('Each one teaches one part of the fight. Play them in order the first time.', W / 2, 168, 20, '#e8d8b8', 'center', true);
+  DUELS.forEach((D, i) => {
+    const c = CARD(i);
+    panel(c.x, c.y, c.w, c.h, 0.66);
+    text(D.num, c.x + c.w / 2, c.y + 46, 40, '#d9a441', 'center', false, '600');
+    text(D.title, c.x + c.w / 2, c.y + 100, 24, '#f6e8cc', 'center', true);
+    text(D.where, c.x + c.w / 2, c.y + 134, 16, '#cdbb9c', 'center', true);
+    text('Opponent: ' + D.foe.name, c.x + c.w / 2, c.y + 178, 18, '#efe2c8');
+    text('Teaches: ' + D.teaches, c.x + c.w / 2, c.y + 210, 18, '#efe2c8');
+    text(`Press ${i + 1} or click`, c.x + c.w / 2, c.y + 262, 17, '#d9a441', 'center', true);
+  });
+  if (ledger.length) {
+    text('Oath ledger', W / 2, 580, 20, '#d9a441', 'center', true);
+    ledger.slice(-3).forEach((l, i) => text(l, W / 2, 610 + i * 26, 17, '#e8d8b8', 'center', true));
+  }
+}
+function drawTitle() {
+  const a = Math.min(1, sceneT / 1.2);
+  ctx.globalAlpha = a;
+  text("Tiger's Skin", W / 2, 150, 86, '#f6e2b0', 'center', true, '600');
+  text("A duel prototype, after Shota Rustaveli's The Knight in the Panther's Skin", W / 2, 222, 22, '#ecd9b6', 'center', true);
+  if (Math.floor(sceneT * 1.6) % 2 === 0 || sceneT < 1.2) text('Press Enter or click to begin', W / 2, 680, 22, '#d9a441', 'center', true);
+  ctx.globalAlpha = 1;
+}
+function drawIntro() {
+  const D = DUELS[duelIdx], k = sceneT;
+  const a = k < 0.3 ? k / 0.3 : k > 2.0 ? Math.max(0, 1 - (k - 2.0) / 0.4) : 1;
+  ctx.globalAlpha = a;
+  ctx.fillStyle = 'rgba(12,7,4,0.55)'; ctx.fillRect(0, 250, W, 200);
+  text(`Duel ${D.num}`, W / 2, 290, 26, '#d9a441', 'center', true);
+  text(D.title, W / 2, 340, 52, '#f6e2b0', 'center', true, '600');
+  text(`${D.where}  ·  Avtandil against ${D.foe.name}`, W / 2, 395, 21, '#ecd9b6', 'center', true);
+  ctx.globalAlpha = 1;
+}
+const MERCY = { x: 330, y: 470, w: 280, h: 56 }, FINISH = { x: 670, y: 470, w: 280, h: 56 };
+function drawEnd() {
+  ctx.fillStyle = `rgba(12,7,4,${Math.min(0.6, sceneT)})`; ctx.fillRect(0, 0, W, H);
+  const D = DUELS[duelIdx];
+  if (endInfo.result === 'lose') {
+    text('Avtandil falls to one knee', W / 2, 250, 50, '#f6e2b0', 'center', true, '600');
+    text('An oath unfinished is still an oath. Rise and try again.', W / 2, 310, 22, '#ecd9b6', 'center', true);
+    stat(360);
+    text('Enter: try again      Esc: choose a duel', W / 2, 560, 22, '#d9a441', 'center', true);
+    return;
+  }
+  text('Victory', W / 2, 200, 60, '#f6e2b0', 'center', true, '600');
+  stat(270);
+  if (D.spar) {
+    text('Shermadin lowers his wooden blade, laughing. "Again tomorrow, my lord."', W / 2, 400, 22, '#ecd9b6', 'center', true);
+    text('Enter: next duel      Esc: choose a duel', W / 2, 560, 22, '#d9a441', 'center', true);
+    return;
+  }
+  if (!endInfo.choice) {
+    text(`${D.foe.name} kneels in the dust, waiting.`, W / 2, 400, 24, '#ecd9b6', 'center', true);
+    panel(MERCY.x, MERCY.y, MERCY.w, MERCY.h, 0.7); text('S: Spare him', MERCY.x + MERCY.w / 2, MERCY.y + 29, 24, '#f6e8cc', 'center', true);
+    panel(FINISH.x, FINISH.y, FINISH.w, FINISH.h, 0.7); text('F: Finish it', FINISH.x + FINISH.w / 2, FINISH.y + 29, 24, '#f6e8cc', 'center', true);
+  } else {
+    text(endInfo.line, W / 2, 420, 22, '#ecd9b6', 'center', true);
+    text('Recorded in your oath ledger.', W / 2, 460, 18, '#cdbb9c', 'center', true);
+    text(duelIdx < DUELS.length - 1 ? 'Enter: next duel      Esc: choose a duel' : 'Enter: choose a duel', W / 2, 560, 22, '#d9a441', 'center', true);
+  }
+}
+function stat(y) {
+  text(`Perfect parries: ${stats.parries}     Hits taken: ${stats.hitsTaken}     Time: ${stats.time.toFixed(1)} s`, W / 2, y, 20, '#e8d8b8', 'center', true);
+}
+
+/* ---------- scene flow ---------- */
+function update(realDt) {
+  sceneT += realDt;
+  if (slowT > 0) slowT -= realDt;
+  const dt = realDt * (slowT > 0 ? 0.22 : 1);
+  shake = Math.max(0, shake - realDt * 40); redFlash = Math.max(0, redFlash - realDt);
+  if (scene === 'title') {
+    for (const f of demo) animate(f, realDt);
+    if (hit['enter'] || hit[' '] || click) { sfx('ui'); scene = 'select'; sceneT = 0; theme = THEMES.dusk; }
+  } else if (scene === 'select') {
+    for (const f of demo) animate(f, realDt);
+    for (let i = 0; i < DUELS.length; i++) {
+      const c = CARD(i);
+      if (hit[String(i + 1)] || inBox(click, c.x, c.y, c.w, c.h)) { sfx('ui'); startDuel(i); break; }
+    }
+  } else if (scene === 'intro') {
+    animate(player, realDt); animate(foe, realDt);
+    if (sceneT > 2.4 || hit['enter']) { scene = 'fight'; sceneT = 0; }
+  } else if (scene === 'fight') {
+    if (hit['escape']) { scene = 'select'; sceneT = 0; backToMenuArt(); return; }
+    updateFight(dt, realDt);
+  } else if (scene === 'end') {
+    animate(player, realDt); animate(foe, realDt);
+    const D = DUELS[duelIdx];
+    if (endInfo.result === 'lose') {
+      if (hit['enter']) startDuel(duelIdx);
+      else if (hit['escape']) { scene = 'select'; sceneT = 0; backToMenuArt(); }
+    } else if (!D.spar && !endInfo.choice) {
+      let ch = null;
+      if (hit['s'] || inBox(click, MERCY.x, MERCY.y, MERCY.w, MERCY.h)) ch = 'spare';
+      if (hit['f'] || inBox(click, FINISH.x, FINISH.y, FINISH.w, FINISH.h)) ch = 'finish';
+      if (ch) {
+        sfx('ui'); endInfo.choice = ch;
+        if (ch === 'spare') {
+          endInfo.line = `He limps away into the ${duelIdx === 1 ? 'dust' : 'dark'}. What you give away is yours.`;
+          ledger.push(`Spared the ${D.foe.name.toLowerCase()}.`);
+          setState(foe, 'idle');
+        } else {
+          endInfo.line = 'You end it. The road is quiet now, and a little colder.';
+          ledger.push(`Showed no mercy to the ${D.foe.name.toLowerCase()}.`);
+        }
+        saveLedger();
+      }
+    } else {
+      if (hit['enter']) { if (duelIdx < DUELS.length - 1) startDuel(duelIdx + 1); else { scene = 'select'; sceneT = 0; backToMenuArt(); } }
+      else if (hit['escape']) { scene = 'select'; sceneT = 0; backToMenuArt(); }
+    }
+  }
+  if (scene === 'end' && endInfo && endInfo.choice === 'spare' && foe) {
+    // the spared man walks off
+    foe.walking = true; foe.facing = 1; foe.x += 90 * realDt;
+  }
+  updateAmbient(scene === 'fight' ? dt : realDt);
+}
+function backToMenuArt() { theme = THEMES.dusk; backdrop = makeBackdrop(THEMES.dusk, 3); grass = makeGrass(theme); leaves = makeLeaves(theme); particles = []; texts = []; hints = []; }
+
+function render() {
+  ctx.save();
+  if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+  if (scene === 'title' || scene === 'select') {
+    const save = [player, foe]; player = demo[0]; foe = demo[1];
+    drawWorld(demo, false);
+    player = save[0]; foe = save[1];
+    ctx.restore();
+    if (scene === 'select') { ctx.fillStyle = 'rgba(12,7,4,0.45)'; ctx.fillRect(0, 0, W, H); drawSelect(); }
+    else drawTitle();
+    return;
+  }
+  drawWorld([foe, player], true);
+  ctx.restore();
+  if (scene === 'fight') drawHUD();
+  if (scene === 'intro') drawIntro();
+  if (scene === 'end') { drawHUD(false); drawEnd(); }
+}
+
+let last = performance.now();
+function frame(ts) {
+  const dt = Math.min(0.05, (ts - last) / 1000); last = ts;
+  update(dt); render();
+  for (const k in hit) delete hit[k];
+  click = null;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+cv.focus();
+
+// for testing from the console
+window.TS = { get scene() { return scene; }, get player() { return player; }, get foe() { return foe; }, startDuel, get stats() { return stats; } };
+</script>
+</body>
+</html>
