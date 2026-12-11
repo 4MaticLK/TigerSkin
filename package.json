@@ -1,0 +1,20 @@
+{
+  "name": "tigers-skin",
+  "private": true,
+  "version": "1.0.0",
+  "description": "A story game after Shota Rustaveli's The Knight in the Panther's Skin, built with React and an HTML canvas engine.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.2"
+  }
+}

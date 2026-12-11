@@ -2,9 +2,7 @@
 
 A story game after Shota Rustaveli's 12th-century Georgian poem *The Knight in the Panther's Skin* (ვეფხისტყაოსანი), told in seven chapters, from King Rostevan's hunt to the three weddings.
 
-## Play
-
-Open `index.html` in a web browser (Chrome or Edge work best). No install, no internet needed.
+**Play it in your browser:** https://4maticlk.github.io/TigerSkin/
 
 ## Controls
 
@@ -19,8 +17,41 @@ Open `index.html` in a web browser (Chrome or Edge work best). No install, no in
 
 The game saves by itself in your browser; press Continue on the title screen to pick up where you left off.
 
+## Run it yourself
+
+It's a React app built with [Vite](https://vite.dev). You need [Node.js](https://nodejs.org) 20 or newer.
+
+```sh
+npm install
+npm run dev       # play at http://localhost:8765, reloads as you edit
+npm run build     # the finished site goes in dist/
+npm run preview   # serve dist/ to check the build
+```
+
+Every push to `main` builds the game and publishes it to GitHub Pages (`.github/workflows/deploy.yml`).
+
+## How it's put together
+
+```
+index.html                 the page React mounts into
+src/main.jsx               starts React
+src/App.jsx                the app: a full-screen stage holding the game
+src/components/GameCanvas.jsx
+                           puts the game's canvas on the page and runs the game loop while it is mounted
+src/game/index.js          loads the engine and all seven chapters
+src/game/engine/           the canvas engine: drawing, input, sound, duels, the map, dialogue, story scripting
+src/game/chapters/chapterN/story.js   each chapter's regions, duels and scenes
+src/game/chapters/chapterN/art.js     each chapter's characters, backdrops and music
+public/                    copied as is: the duel prototype, and old chapter addresses that now redirect
+tools/                     test scripts used while building the game (see below)
+```
+
+The game itself draws everything in code on one `<canvas>`: there are no image or sound files. React owns the page and the canvas's life: `GameCanvas` mounts the canvas and starts the loop, and stops it when it unmounts.
+
+### Test tools
+
+The scripts in `tools/` run in the browser console of the dev server (`npm run dev`), where the engine's names (`Story`, `World`, `DUELS`, `update`...) are readable as globals. Each script's first comment says how to use it. In a built copy only `window.TS` is exposed.
+
 ## Sources
 
 The story follows the poem. The dialogue is an original English paraphrase. The look of the characters draws on public-domain sources: the 1646 manuscript miniatures and Mihály Zichy's 1881 illustrations. Some fights and side scenes are invented for the game; the end credits list them.
-
-`tools/` holds test scripts used while building the game; players don't need them.

@@ -1,6 +1,6 @@
 'use strict';
 /* Dev tool: draw characters side by side to compare their looks. In the console of the game page
-   (in a tab nobody is playing in; it stops the game loop's drawing for that frame only):
+   (in a tab nobody is playing in; it takes over the game loop's drawing until you reload the tab):
      const s = document.createElement('script'); s.src = 'tools/lineup.js'; document.body.append(s);
      lineup(['avtandil', 'tariel', 'asmat'], 'stand')         // one pose for all
      lineup(['avtandil', 'tariel'], ['guardHigh', 'strikeLow'])   // each look in each pose
@@ -27,7 +27,7 @@ window.lineup = function (keys, poses = 'stand', bgKey = 'dusk', zoom = 0) {
       text(k + (poses.length > 1 ? ' · ' + p : ''), (col + 0.5) * W / per, Math.min(H - 12, row * 330 * sc + top + GROUND * sc + 22), 15, '#fff4dc', 'center', true);
     });
   };
-  window.render = draw; window.update = () => {};
+  Loop.render = draw; Loop.update = () => {};
   draw();
   return cells.length;
 };

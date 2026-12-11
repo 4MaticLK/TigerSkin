@@ -4,37 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tiger's Skin</title>
-<style>
-  html, body { margin: 0; height: 100%; background: #0f0a08; overflow: hidden; }
-  body { display: flex; align-items: center; justify-content: center; }
-  canvas { display: block; width: min(100vw, calc(100vh * 16 / 9)); height: auto; outline: none; }
-</style>
 </head>
 <body>
-<!-- The whole game, one continuous story. Each chapter's scripts register themselves with the engine;
-     the old per-chapter pages (chapter1/index.html and so on) now send you here. -->
-<canvas id="c" width="1280" height="720" tabindex="0"></canvas>
-<script src="engine/core.js"></script>
-<script src="engine/paint.js"></script>
-<script src="engine/fighter.js"></script>
-<script src="engine/duel.js"></script>
-<script src="engine/world.js"></script>
-<script src="engine/ui.js"></script>
-<script src="engine/script.js"></script>
-<script src="engine/mini.js"></script>
-<script src="chapter2/js/art.js"></script>
-<script src="chapter3/js/art.js"></script>
-<script src="chapter4/js/art.js"></script>
-<script src="chapter5/js/art.js"></script>
-<script src="chapter6/js/art.js"></script>
-<script src="chapter7/js/art.js"></script>
-<script src="chapter1/js/story.js"></script>
-<script src="chapter2/js/story.js"></script>
-<script src="chapter3/js/story.js"></script>
-<script src="chapter4/js/story.js"></script>
-<script src="chapter5/js/story.js"></script>
-<script src="chapter6/js/story.js"></script>
-<script src="chapter7/js/story.js"></script>
-<script src="engine/main.js"></script>
+<div id="root"></div>
+<script type="module" src="/src/main.jsx"></script>
 </body>
 </html>

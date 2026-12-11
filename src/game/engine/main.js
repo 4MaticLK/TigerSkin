@@ -1,0 +1,172 @@
+import { H, Music, W, bindInput, clearFrameInput, click, ctx, cv, hit, inBox, panel, pressed, sfx, text } from './core.js';
+import { Duel } from './duel.js';
+import { animate, drawFighter, makeFighter } from './fighter.js';
+import { Mini } from './mini.js';
+import { drawLeaves, finishFrame, makeLeaves, updateLeaves } from './paint.js';
+import { CHAPTER, Chapters, Script, Story } from './script.js';
+import { Card, Dialog, Fade, Overlay, Shairi, Stage, Toast, bg } from './ui.js';
+import { World } from './world.js';
+/* The title screen, the main loop, and who gets to update and draw each frame. */
+
+/* The title screen shows the chapter your journey is in. Its menu: Continue, New game, and Chapters (replay any
+   chapter you have reached from its beginning). Choices that would replace your place ask first. */
+export const Game = {
+  mode: 'title', t: 0, sel: 0, demo: null, menu: 'main', confirm: null, saved: null,
+  // show the title for the saved chapter (or the first), and remember the save for the menu
+  look() {
+    this.saved = Story.readSave();
+    Chapters.load(this.saved ? this.saved.chapter : 1);
+    this.demo = CHAPTER.demo.map(d => makeFighter({ pose: d.state, ...d }));
+  },
+  toTitle() {
+    this.mode = 'title'; this.t = 0; this.sel = 0; this.menu = 'main'; this.confirm = null;
+    Script.stop(); Mini.cur = null; Dialog.cur = null; Card.cur = null; Shairi.cur = null; Stage.close(); Overlay.mode = null;
+    World.region = null; Story.pending = null; Toast.list = [];
+    Fade.a = 0; Fade.to(0); Music.set('court');
+    this.look();
+  },
+};
+// made when the game starts (see startGame), once every module and chapter has loaded
+let titleLeaves = null;
+
+export function titleOptions() {
+  const s = Game.saved;
+  if (Game.menu === 'chapters') {
+    const opts = [];
+    for (let n = 1; n <= Chapters.count; n++) {
+      const open = !!s && (s.reached || [s.chapter]).includes(n);
+      opts.push({ label: open ? Chapters.list[n].CHAPTER.title : `Chapter ${n}: not reached yet`, open, go: () => askReplay(n) });
+    }
+    opts.push({ label: 'Back', open: true, go: () => { Game.menu = 'main'; Game.sel = 0; } });
+    return opts;
+  }
+  if (!s) return [{ label: 'New game', open: true, go: () => Story.newGame() }];
+  return [
+    { label: 'Continue', open: true, go: () => Story.continueGame() },
+    { label: 'New game', open: true, go: () => { Game.confirm = { text: 'Start a new journey? Your saved one will be replaced.', yes: () => Story.newGame() }; } },
+    { label: 'Chapters', open: true, go: () => { Game.menu = 'chapters'; Game.sel = 0; } },
+  ];
+}
+export function askReplay(n) {
+  const s = Game.saved, here = s.chapter;
+  const text = n === here ? `Start Chapter ${n} again from its beginning?`
+    : n < here ? `Go back to the start of Chapter ${n}? Your place in Chapter ${here} will be lost.`
+      : `Go to the start of Chapter ${n}? Your place in Chapter ${here} will be lost.`;
+  Game.confirm = { text, yes: () => Story.replayChapter(n, s) };
+}
+export function titleY0(n) { return Math.min(520, 610 - (n - 1) * 52); }
+export function updateTitle(dt) {
+  for (const f of Game.demo) animate(f, dt);
+  updateLeaves(titleLeaves, 0.7, dt, Game.t);
+  if (pressed('m')) Music.toggle();
+  if (!Music.mood) Music.set('court');
+  if (Game.confirm) {
+    if (pressed('y', 'enter')) { sfx('ui'); const f = Game.confirm.yes; Game.confirm = null; f(); }
+    else if (pressed('n', 'escape') || click) Game.confirm = null;
+    return;
+  }
+  const opts = titleOptions(), y0 = titleY0(opts.length);
+  Game.sel = Math.min(Game.sel, opts.length - 1);
+  if (pressed('arrowup', 'w')) { Game.sel = (Game.sel + opts.length - 1) % opts.length; sfx('select'); }
+  if (pressed('arrowdown', 's')) { Game.sel = (Game.sel + 1) % opts.length; sfx('select'); }
+  if (Game.menu === 'chapters' && pressed('escape')) { Game.menu = 'main'; Game.sel = 0; return; }
+  let pick = null;
+  opts.forEach((o, i) => { if (inBox(click, W / 2 - 230, y0 + i * 52 - 22, 460, 44)) pick = i; });
+  if (pick == null && pressed('enter', ' ')) pick = Game.sel;
+  if (pick != null && opts[pick].open) { sfx('ui'); Game.sel = pick; opts[pick].go(); }
+}
+export function renderTitle() {
+  ctx.drawImage(bg(CHAPTER.titleBg), 0, 0);
+  for (const f of Game.demo) drawFighter(f);
+  drawLeaves(titleLeaves, CHAPTER.titleLeaf || '#e0893a');
+  finishFrame();
+  const a = Math.min(1, Game.t / 1.2);
+  ctx.globalAlpha = a;
+  text('Tiger\'s Skin', W / 2, 140, 86, '#f6e2b0', 'center', true, '600');
+  text('After Shota Rustaveli\'s The Knight in the Panther\'s Skin', W / 2, 206, 21, '#d8c4a0', 'center', true);
+  if (Game.saved) text('Your journey: ' + CHAPTER.title, W / 2, 246, 22, '#ecd9b6', 'center', true);
+  const opts = titleOptions(), y0 = titleY0(opts.length);
+  opts.forEach((o, i) => {
+    const y = y0 + i * 52, sel = i === Game.sel && !Game.confirm;
+    if (sel) { ctx.fillStyle = 'rgba(18,10,6,0.6)'; ctx.beginPath(); ctx.roundRect(W / 2 - 230, y - 22, 460, 44, 12); ctx.fill(); }
+    text(o.label, W / 2, y, Game.menu === 'chapters' ? 23 : 26, !o.open ? '#8a7a64' : sel ? '#ffe2a0' : '#d8c8a8', 'center', true);
+  });
+  text(Game.menu === 'chapters' ? 'Enter to play from that chapter\'s beginning     Esc  back' : 'Enter to choose     M  music on/off', W / 2, 688, 17, '#c8b090', 'center', true);
+  ctx.globalAlpha = 1;
+  if (Game.confirm) {
+    ctx.fillStyle = 'rgba(10,6,4,0.6)'; ctx.fillRect(0, 0, W, H);
+    panel(200, 290, 880, 150, 0.9);
+    text(Game.confirm.text, W / 2, 345, 22, '#f0e2c6', 'center', true);
+    text('Y  yes      N  no', W / 2, 395, 20, '#d9a441', 'center', true);
+  }
+}
+
+export function update(dt) {
+  Game.t += dt;
+  Music.update(dt); Toast.update(dt); Fade.update(dt);
+  if (Game.mode === 'title') { updateTitle(dt); return; }
+  // a chapter's last scene has finished: the story carries straight on into the next chapter
+  if (Story.pending != null && !Script.active) { Story.beginPending(); return; }
+  if (Overlay.mode) { Overlay.update(); return; }
+  const busy = Script.active || !!Dialog.cur || !!Card.cur || !!Shairi.cur;
+  if (!Duel.active) {
+    if (hit['escape'] && !Shairi.cur) { Overlay.open('pause'); return; }
+    if (hit['q'] && !busy) { Overlay.open('ledger'); return; }
+  }
+  if (Mini.cur) Mini.update(dt);
+  else if (Duel.active) Duel.update(dt);
+  else if (Stage.active) Stage.update(dt);
+  else if (World.region) {
+    const control = !busy && Fade.a < 0.5;
+    World.update(dt, control);
+    if (control) {
+      if (hit['e'] && World.near) Story.interact(World.near);
+      else Story.checkTriggers();
+    }
+  }
+  Card.update(dt); Dialog.update(dt); Shairi.update(dt);
+  Script.update(dt);
+}
+export function render() {
+  if (Game.mode === 'title') { renderTitle(); Fade.render(); Toast.render(); return; }
+  if (Mini.cur) Mini.render();
+  else if (Duel.active) Duel.render();
+  else if (Stage.active) Stage.render();
+  else if (World.region) {
+    World.render();
+    const busy = Script.active || !!Dialog.cur || !!Card.cur || !!Shairi.cur;
+    if (!busy && Fade.a < 0.5) World.renderHUD(Story.objective(), Story.side(), true);
+  } else { ctx.fillStyle = '#140c08'; ctx.fillRect(0, 0, W, H); }
+  Fade.render(); Card.render(); Dialog.render(); Shairi.render(); Toast.render(); Overlay.render();
+}
+
+/* The main loop. The React component <GameCanvas> starts it when the canvas is on the page and stops it when the
+   canvas goes away. Loop.update and Loop.render can be swapped out by dev tools (tools/lineup.js). */
+export const Loop = { update, render };
+let last = 0, rafId = 0, unbindInput = null;
+function frame(ts) {
+  const dt = Math.min(0.05, (ts - last) / 1000); last = ts;
+  try { Loop.update(dt); Loop.render(); }
+  catch (err) { console.error(err); }
+  clearFrameInput();
+  rafId = requestAnimationFrame(frame);
+}
+let started = false;
+export function startGame() {
+  if (rafId) return;
+  if (!started) {
+    started = true;
+    Game.look();
+    titleLeaves = makeLeaves(28);
+    // for testing from the console
+    window.TS = { Game, World, Story, Script, Duel, Dialog, Card, Stage, Shairi, Overlay, Fade, Chapters, Mini, Loop };
+  }
+  unbindInput = bindInput();
+  last = performance.now();
+  rafId = requestAnimationFrame(frame);
+  cv.focus();
+}
+export function stopGame() {
+  cancelAnimationFrame(rafId); rafId = 0;
+  if (unbindInput) { unbindInput(); unbindInput = null; }
+}
