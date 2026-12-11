@@ -4,6 +4,7 @@ import { LOOK } from '../../engine/fighter.js';
 import { makeArchery, mini } from '../../engine/mini.js';
 import { CHAPTER, Chapters, DUELS, REGIONS, Story, act, card, choose, duel, fade, focusOn, ledger, narrate, say, shairi, stageWalk, wait, walk, walkAll } from '../../engine/script.js';
 import { Fade, Stage } from '../../engine/ui.js';
+import { Kit } from '../../engine/kit.js';
 import { World } from '../../engine/world.js';
 /* Chapter 4: The Lion and the Panther. Avtandil searches three days and finds Tariel near death beside the lion and
    the panther he has killed; persuades him to ride again; brings him back to the cave and Asmat; swears to return
@@ -492,7 +493,7 @@ function* scenePridonCourt() {
   yield say('Avtandil', 'Parting from you will be like death to me. But another fire burns me, and I have no time to stay. A long road, and an urgent deed. Lead me to the shore where you saw that sun.');
   yield say('Nuradin-Pridon', 'I will not try to hold you; I know another lance pierces you. Go, and God guide you. But you must not go alone.');
   yield narrate('He gave him four slaves he trusted, with full armour for each, sixty pounds of red gold, a peerless stallion with all its harness, and a strong mule with bedding.');
-  yield ledger('deed', 'Received from Pridon four trusted slaves, armour, sixty pounds of gold and a peerless stallion.');
+  yield act(() => { const got = Kit.gain({ gold: 150 }); Story.ledgerAdd('deed', `Received from Pridon four trusted slaves, armour, sixty pounds of gold and a peerless stallion. (+${got})`); });
   yield fade(1, 1);
   yield act(() => Stage.close());
   yield card(['The news of his going spread, and the city grieved: the silk-sellers and the fruit-sellers alike, their lament like thunder in the air. "The sun is leaving us; let us close our eyes."'], 'pridonHall');

@@ -2,6 +2,7 @@ import { Music, sfx, text } from '../../engine/core.js';
 import { makeArchery, mini } from '../../engine/mini.js';
 import { CHAPTER, Chapters, DUELS, REGIONS, Story, act, card, choose, duel, fade, ledger, narrate, say, shairi, wait } from '../../engine/script.js';
 import { Fade, Stage } from '../../engine/ui.js';
+import { Kit } from '../../engine/kit.js';
 import { World } from '../../engine/world.js';
 /* Epilogue: Three Weddings. From Kajeti the three sworn brothers go to the King of the Seas, who makes Tariel and Nestan
    a wedding on the shore; they ride along the coast to Pridon's city, where Asmat meets them and Pridon makes them a
@@ -329,8 +330,8 @@ function* sceneWedding() {
   yield duel(0, { maxHp: avtHp() });
   yield card(['Then Pridon came down from his seat himself, calling for a sword. "I have fought beside him. Now I want to fight against him, once, while no one is dying."'], 'pridonHall');
   yield duel(1, { maxHp: avtHp() });
-  yield act(() => { Story.state.maxHp += 10; Story.flag('wed1'); });
-  yield ledger('deed', 'Fought in the wedding games at Pridon\'s, and beat his champion and Pridon himself. (+10 max health)');
+  yield act(() => { Story.flag('wed1'); Kit.give('goldHilt'); });
+  yield ledger('deed', 'Fought in the wedding games at Pridon\'s, and beat his champion and Pridon himself. Pridon gave you his own gold-hilted sabre for it (wear it from the gear screen, I).');
   yield* sceneOffer();
 }
 

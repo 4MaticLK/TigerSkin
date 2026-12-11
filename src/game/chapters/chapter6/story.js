@@ -3,6 +3,7 @@ import { Music, TAU, clamp, down, sfx, text } from '../../engine/core.js';
 import { LOOK } from '../../engine/fighter.js';
 import { CHAPTER, Chapters, DUELS, REGIONS, Story, act, card, choose, duel, fade, ledger, narrate, say, shairi, stageWalk, wait, walk } from '../../engine/script.js';
 import { Fade, PORTRAIT, Stage } from '../../engine/ui.js';
+import { Kit } from '../../engine/kit.js';
 import { World } from '../../engine/world.js';
 /* Chapter 6: Kajeti. Avtandil comes back across the sea, killing beasts in the reeds; finds Tariel at the edge of the
    rushes and gives him Nestan's letter; revives him with the blood of the lion he had killed; brings him home to Asmat;
@@ -219,9 +220,10 @@ function* sceneLion() {
   yield narrate('A lion steps out of the thicket and stands in his way, its tail lashing.');
   yield duel(1, { maxHp: avtHp() });
   yield act(() => {
-    Story.flag('lionDone'); Story.state.maxHp += 10;
+    Story.flag('lionDone');
+    const got = Kit.gain({ goods: { hide: 3 }, items: ['lionClaw'] });
     const n = World.npc('lion'); if (n) { n.pose = 'lie'; n.moving = false; n.patrol = null; }
-    Story.ledgerAdd('deed', 'Killed a lion of the reedy thickets, as you killed every one you met. (+10 max health)');
+    Story.ledgerAdd('deed', `Killed a lion of the reedy thickets, as you killed every one you met. (+${got})`);
   });
 }
 function* sceneRose() {
@@ -365,7 +367,12 @@ function* sceneCave() {
   yield say('Tariel', 'This is sign enough for us. God has looked down on us from above.');
   yield narrate('They bound up the third suit with leather thongs, to give to Pridon. They took some gold and some rare pearls, and sealed the forty treasuries again.');
   yield say('Avtandil', 'From now on my palm is fastened to the sword. I will go nowhere tonight; but when day dawns, I will not linger.');
-  yield ledger('deed', 'Opened the devis\' forty treasuries with Tariel, and took three suits of armour that nothing can dent: one each, and one for Pridon.');
+  yield act(() => {
+    // the coffer's armour: a helmet of mail, a hauberk and a sword for each knight, worn from now on (kit.js)
+    for (const hero of ['Avtandil', 'Tariel']) for (const id of ['deviSword', 'deviMail', 'deviHelm']) Kit.give(id, { equip: true }, hero);
+    const got = Kit.gain({ gold: 120, goods: { pearls: 3 } });
+    Story.ledgerAdd('deed', `Opened the devis' forty treasuries with Tariel, and took three suits of armour that nothing can dent: one each, and one for Pridon. (The devis' sword, hauberk and helmet; +${got})`);
+  });
   yield act(() => { Story.flag('armed'); applyFaces(Story.state.flags); });
   yield fade(1, 1);
   yield act(() => { Stage.close(); Story.enterRegion('pastures'); });
@@ -786,6 +793,7 @@ const CHAPTER = {
   objective(f, k) {
     const o = (text, x, y) => ({ text, x, y });
     if (k === 'reedsSummer') {
+      if (!f.pantherDone) return o('Ride east toward the caves', PANTHER[0], PANTHER[1]);
       if (!f.atFord) return o('Ride east toward the caves', FORD[0], FORD[1]);
       if (!f.metTariel) return o('Ride along the edge of the reeds and call his name', TAR[0], TAR[1]);
       if (!f.gotBlood) return o('Find water in the reeds, quickly', BLOOD[0], BLOOD[1]);

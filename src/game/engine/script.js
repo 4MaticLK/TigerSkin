@@ -1,5 +1,6 @@
 import { Music, sfx } from './core.js';
 import { Duel } from './duel.js';
+import { Field } from './field.js';
 import { Game } from './main.js';
 import { Card, Dialog, Fade, Overlay, PORTRAIT, Shairi, Stage, Toast } from './ui.js';
 import { World } from './world.js';
@@ -82,8 +83,8 @@ export const Chapters = {
    side(flags, regionKey) → the same, for an optional goal.
 
    One save holds the whole journey: the chapter you are in, its flags, the oath ledger of every chapter so far,
-   and each hero's earned health (bonus). starts[n] remembers the ledger and bonus as chapter n began, so a chapter
-   can be replayed from its beginning. */
+   and each hero's earned health (bonus), and each hero's gear and purse (kit, see kit.js). starts[n] remembers the
+   ledger, bonus and kit as chapter n began, so a chapter can be replayed from its beginning. */
 export const SAVE_KEY = 'tigersSkin.game';
 export const Story = {
   state: { chapter: 1, flags: {}, ledger: [], maxHp: 100, bonus: {}, reached: [1], starts: {} },
@@ -97,7 +98,7 @@ export const Story = {
   },
   // this chapter's entries, oldest first
   chapterLedger(n = CHAPTER.num) { return this.state.ledger.filter(e => (e.ch || this.state.chapter) === n); },
-  fresh() { return { chapter: CHAPTER.num, flags: {}, ledger: [], maxHp: CHAPTER.maxHp || 100, bonus: {}, reached: [CHAPTER.num], starts: {} }; },
+  fresh() { return { chapter: CHAPTER.num, flags: {}, ledger: [], maxHp: CHAPTER.maxHp || 100, bonus: {}, reached: [CHAPTER.num], starts: {}, kit: {} }; },
   save() {
     try { const p = World.player; localStorage.setItem(SAVE_KEY, JSON.stringify({ ...this.state, region: World.key, pos: p ? [p.x, p.y] : null })); } catch (e) { }
   },
@@ -136,11 +137,15 @@ export const Story = {
     World.region = null; World.key = null; this.pending = null;
     Chapters.load(n);
     const copy = L => L.map(e => ({ ...e })), bonus = { ...(carry.bonus || {}) };
+    const kit = JSON.parse(JSON.stringify(carry.kit || keep.kit || {}));   // replaying a chapter takes back the gear it began with
     this.state = {
       chapter: n, flags: {}, ledger: copy(carry.ledger || []),
       maxHp: (CHAPTER.maxHp || 100) + (bonus[CHAPTER.hero.name] || 0), bonus,
       reached: [...new Set([...(keep.reached || []), n])].sort((a, b) => a - b),
-      starts: { ...(keep.starts || {}), [n]: { ledger: copy(carry.ledger || []), bonus: { ...bonus } } },
+      starts: { ...(keep.starts || {}), [n]: { ledger: copy(carry.ledger || []), bonus: { ...bonus }, kit: JSON.parse(JSON.stringify(kit)) } },
+      kit,
+      sayings: [...(keep.sayings || [])],   // the scrolls of verses found on the road, the whole journey long
+      spared: (keep.spared || []).map(e => ({ ...e })),   // the men you spared, who may repay you later (field.js Mercy)
     };
     Game.mode = 'play'; Fade.a = 1; Fade.to(1);
     this.save();
@@ -167,7 +172,8 @@ export const Story = {
     this.pending = null;
     this.state = {
       chapter: s.chapter, flags: s.flags || {}, ledger: (s.ledger || []).map(e => ({ ch: s.chapter, ...e })),
-      maxHp: s.maxHp || CHAPTER.maxHp || 100, bonus: s.bonus || {}, reached: s.reached || [s.chapter], starts: s.starts || {},
+      maxHp: s.maxHp || CHAPTER.maxHp || 100, bonus: s.bonus || {}, reached: s.reached || [s.chapter], starts: s.starts || {}, sayings: s.sayings || [], spared: s.spared || [],
+      kit: s.kit || {},
     };
     Game.mode = 'play'; Fade.a = 0; Fade.to(0);
     const r = CHAPTER.resume(this.state.flags);
@@ -177,11 +183,13 @@ export const Story = {
   restart() { this.replayChapter(CHAPTER.num); },
   enterRegion(key, pos) {
     World.load(key, pos || REGIONS[key].spawn);
+    Field.enter();
     this.populate();
   },
   populate() {
     World.npcs = [];
     CHAPTER.populate(this.state.flags, o => World.addNpc(o), World.key);
+    Field.populate(o => World.addNpc(o));
   },
   interact(n) { if (n.talk) Script.run(n.talk); },
   checkTriggers() {

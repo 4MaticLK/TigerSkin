@@ -10,7 +10,7 @@ import { BG_MAKERS, PORTRAIT } from '../../engine/ui.js';
 
 /* the armour from the sealed coffer (1344-1346): a chain helmet and a hauberk nothing could dent, and steel-cutting
    swords. Each wears it over his own colours. */
-export const MAIL = { cloth: '#8a9098', clothDark: '#5e646c' };
+export const MAIL = { cloth: '#8a9098', clothDark: '#5e646c', mail: true };
 Object.assign(LOOK, {
   avtandilDevi: { ...LOOK.avtandil, ...MAIL, trim: '#d9a441', coat: 0.45, cape: '#d6a12e', hat: 'helm', plume: '#f8f4ec', blade: '#eef2f6' },
   tarielDevi: { ...LOOK.tariel, ...MAIL, trim: '#7a4a1e', coat: 0.5, cape: '#e4cf9a', panther: true, hat: 'helm', blade: '#eef2f6' },

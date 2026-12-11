@@ -3,6 +3,7 @@ import { Music, lerp, sfx, text } from '../../engine/core.js';
 import { LOOK } from '../../engine/fighter.js';
 import { CHAPTER, Chapters, DUELS, REGIONS, Story, act, card, choose, duel, fade, ledger, narrate, say, shairi, stageWalk, wait, walk } from '../../engine/script.js';
 import { Fade, PORTRAIT, Stage } from '../../engine/ui.js';
+import { Kit } from '../../engine/kit.js';
 import { World } from '../../engine/world.js';
 /* Chapter 5: Gulansharo. Avtandil comes to the city of flowers dressed as a merchant; Patman, the wife of the chief of
    the merchants, takes him in and falls in love with him; he kills the Chachnagir who threatened her house; she tells
@@ -854,7 +855,7 @@ function* talkChampion() {
   const c = yield choose('Avtandil', 'A merchant should not fight too well...', ['Take the stick. (A bout, optional)', '"I sell silk, friend; I do not fight."']);
   if (c === 1) { yield say('The tilt-yard champion', 'Silk! Ha. Come back if you change your mind.'); return; }
   yield duel(1, { maxHp: avtHp() });
-  yield act(() => { Story.flag('tiltDone'); Story.state.maxHp += 10; Story.ledgerAdd('deed', 'Beat the tilt-yard champion of Gulansharo with a stick, in a merchant\'s coat. (+10 max health)'); });
+  yield act(() => { Story.flag('tiltDone'); const got = Kit.gain({ gold: 40 }); Story.ledgerAdd('deed', `Beat the tilt-yard champion of Gulansharo with a stick, in a merchant's coat, and took the tilt-yard's purse. (+${got})`); });
   yield say('The tilt-yard champion', 'I yield, I yield! Never tell anyone a merchant did this to me.');
 }
 function* sceneVerse() {

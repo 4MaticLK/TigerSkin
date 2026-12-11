@@ -2,6 +2,7 @@ import { GROUND, H, Music, W, click, confirmPressed, ctx, font, hit, inBox, lerp
 import { animate, drawFighter, makeFighter } from './fighter.js';
 import { PAPER, THEMES, drawFire, drawLeaves, finishFrame, makeBackdrop, makeCaveBg, makeHall, makeLeaves, makePalaceArt, updateLeaves } from './paint.js';
 import { CHAPTER, Chapters, Story } from './script.js';
+import { Lang, tr } from './lang.js';
 /* Dialogue with portraits, narration cards, side-view stage scenes, the shairi verse puzzle,
    the oath ledger, pause menu, toasts and fades. */
 
@@ -39,9 +40,16 @@ export function drawPortrait(name, x, y, size, talking) {
 
 export const Dialog = {
   cur: null,
-  open(speaker, str, choices) { this.cur = { speaker, text: str, choices, shown: 0, choice: 0, done: false, result: null, fresh: true, rects: [] }; },
+  // the English is kept, so switching language from the pause menu mid-line redraws the line in the new one
+  open(speaker, str, choices) { this.cur = { speaker, src: str, srcChoices: choices, lang: null, text: '', choices, shown: 0, choice: 0, done: false, result: null, fresh: true, rects: [] }; this.local(); },
+  local() {
+    const d = this.cur; if (!d || d.lang === Lang.cur) return;
+    d.lang = Lang.cur; d.text = tr(d.src); d.choices = d.srcChoices && d.srcChoices.map(tr);
+    d.shown = Math.min(d.shown, d.text.length);
+  },
   update(dt) {
     const d = this.cur; if (!d || d.done) return;
+    this.local();
     if (d.fresh) { d.fresh = false; return; }
     d.shown = Math.min(d.text.length, d.shown + dt * 60);
     const full = d.shown >= d.text.length;
@@ -59,6 +67,7 @@ export const Dialog = {
   },
   render() {
     const d = this.cur; if (!d) return;
+    this.local();
     const hasP = !!PORTRAIT[d.speaker];
     const lines = wrap(d.text, hasP ? 940 : 1100, 23, !d.speaker);
     const choiceH = d.choices ? d.choices.length * 38 + 12 : 0;
@@ -203,11 +212,11 @@ export const Shairi = {
     s.rects = [];
     slot.options.forEach((o, i) => {
       const y = y0 + 400 + i * 42;
-      ctx.font = font(20, true); const tw = ctx.measureText(`${i + 1}.  ${o}`).width + 30;
+      ctx.font = font(20, true); const tw = ctx.measureText(`${i + 1}.  ${tr(o)}`).width + 30;
       const rx = W / 2 - tw / 2 + sh;
       s.rects.push({ x: rx, y: y - 17, w: tw, h: 34 });
       ctx.fillStyle = 'rgba(138,90,42,0.12)'; ctx.beginPath(); ctx.roundRect(rx, y - 17, tw, 34, 8); ctx.fill();
-      text(`${i + 1}.  ${o}`, W / 2 + sh, y, 20, '#3a2414', 'center', true, '', false);
+      text(`${i + 1}.  ${tr(o)}`, W / 2 + sh, y, 20, '#3a2414', 'center', true, '', false);
     });
     if (s.msg) text(s.msg, W / 2 + sh, y0 + h - 34, 17, '#9a2a1a', 'center', true, '', false);
   },
@@ -262,6 +271,7 @@ export const Overlay = {
       }
       if (pressed('escape', 'enter')) this.mode = null;
       else if (pressed('m')) Music.toggle();
+      else if (pressed('g')) { Lang.toggle(); sfx('select'); }
       else if (pressed('r')) this.confirmRestart = true;
       else if (pressed('q')) this.open('ledger');
     }
@@ -293,11 +303,12 @@ export const Overlay = {
     panel(340, 110, 600, 500, 0.85);
     text('Paused', W / 2, 160, 40, '#f6e2b0', 'center', true, '600');
     const rows = [
-      ['Riding', 'WASD or arrows; hold Shift to gallop'], ['Talk / interact', 'E'], ['Oath ledger', 'Q'],
+      ['Riding', 'WASD or arrows; hold Shift to gallop'], ['Talk / interact', 'E'], ['Gear', 'I  (or Tab): sword, armour, helmet, charms'], ['Oath ledger', 'Q'],
       ['Duels', 'J high cut · K low cut · L parry (tap) or block (hold) · Space dodge'],
     ];
-    rows.forEach(([a, b], i) => { text(a, 380, 230 + i * 44, 20, '#d9a441', 'left', true); text(b, 560, 230 + i * 44, 17, '#efe2c8', 'left', true, '', false); });
-    text(`M  music: ${Music.on ? 'on' : 'off'}       Q  ledger       R  restart chapter`, W / 2, 460, 19, '#efe2c8', 'center', true);
+    rows.forEach(([a, b], i) => { text(a, 380, 220 + i * 42, 20, '#d9a441', 'left', true); text(b, 560, 220 + i * 42, 17, '#efe2c8', 'left', true, '', false); });
+    text(`M  music: ${Music.on ? 'on' : 'off'}     I  gear     Q  ledger     R  restart chapter`, W / 2, 470, 19, '#efe2c8', 'center', true);
+    text(`G  ${Lang.other}`, W / 2, 504, 19, '#efe2c8', 'center', true);
     text(this.confirmRestart ? `Restart ${CHAPTER.short} from the beginning? Y / N` : 'Esc or Enter to resume', W / 2, 540, 21, this.confirmRestart ? '#ff9a7a' : '#d9a441', 'center', true);
   },
 };

@@ -1,6 +1,10 @@
 import { GROUND, Music, TAU, sfx, text } from '../../engine/core.js';
 import { CHAPTER, Chapters, DUELS, REGIONS, Story, act, card, choose, duel, fade, focusOn, narrate, say, shairi, stageWalk, wait, walk, walkAll } from '../../engine/script.js';
-import { Fade, Stage } from '../../engine/ui.js';
+import { LOOK } from '../../engine/fighter.js';
+import { Field, Mercy } from '../../engine/field.js';
+import { makeArchery, mini } from '../../engine/mini.js';
+import { Fade, PORTRAIT, Stage } from '../../engine/ui.js';
+import { Kit } from '../../engine/kit.js';
 import { World } from '../../engine/world.js';
 /* Chapter 1: The Weeping Knight. Regions, characters, scenes, triggers, objectives and saving.
    Scenes are generator functions; each `yield` hands the script runner one command and waits for it. */
@@ -57,6 +61,84 @@ const REGIONS = {
       { type: 'rocks', x: 2440, y: 830, r: 50, n: 5 },
       { type: 'cave', x: 2575, y: 560 },
       { type: 'rock', x: 1720, y: 760, r: 22 }, { type: 'rock', x: 900, y: 1100, r: 20 },
+    ],
+  },
+  /* The three-year search (invented around stanzas 128-133: "he searched the whole face of the earth"). Each year is
+     a land where a rumour of the knight turns out false, because in the poem no one had seen him. */
+  oasis: {
+    name: 'The caravan roads', w: 2600, h: 1700, seed: 29, spawn: [140, 820, 0], trees: 70,
+    pal: {
+      grass: ['#cdb27a', '#d8bf88', '#bfa26c'], light: '#e8d49c', dark: '#9a7e4e', path: '#e6d2a4', pathDark: '#b0905c',
+      water: '#3f7f8a', waterLight: '#9fd0cc', bank: '#a88a5a', shallow: '#7fb0aa', tree: ['#3f5e2a', '#56763a', '#8aa050'],
+      trunk: '#5a4028', rock: '#b09a78', rockDark: '#7a6648', flowers: null, palms: 0.9,
+      wall: '#e6d2ac', wallDark: '#c0a070', trimCol: '#d9a441', dome: '#efe2c4',
+      tint: 'rgba(255,200,120,0.10)', leaf: '#e8d4a0', leafN: 18, wind: 0.8, mood: 'wild',
+    },
+    paths: [
+      [[0, 820], [500, 820], [900, 800], [1300, 820], [1800, 800], [2200, 780], [2600, 760]],
+      [[1300, 820], [1400, 1050], [1600, 1250], [1750, 1390]], [[900, 800], [880, 560], [860, 400]],
+    ],
+    clear: [[140, 820, 130], [1300, 800, 260], [1750, 1400, 210], [870, 420, 170], [2470, 770, 150]],
+    groves: [[700, 1220, 220, 14], [1950, 440, 240, 14], [380, 380, 200, 10], [2300, 1300, 220, 12]],
+    props: [
+      { type: 'building', x: 1050, y: 520, w: 420, h: 200, domes: [[1260, 620, 62]] },
+      { type: 'pool', x: 1000, y: 900, w: 220, h: 70 },
+      { type: 'tent', x: 1600, y: 700, col: '#2d5a6a' }, { type: 'tent', x: 1720, y: 940, col: '#8e2b22' }, { type: 'tent', x: 1500, y: 960, col: '#2d5a6a' },
+      { type: 'banner', x: 1180, y: 745, col: '#2d5a6a' }, { type: 'banner', x: 1400, y: 745, col: '#2d5a6a' },
+      { type: 'banner', x: 800, y: 330, col: '#8e2b22' }, { type: 'banner', x: 940, y: 330, col: '#8e2b22' },
+      { type: 'rocks', x: 1840, y: 1450, r: 40, n: 4 }, { type: 'bedroll', x: 1680, y: 1460, a: 0.4, col: '#8a6a44' },
+      { type: 'rock', x: 600, y: 600, r: 22 }, { type: 'rock', x: 2100, y: 1000, r: 24 },
+    ],
+  },
+  heights: {
+    name: 'The high passes', w: 2600, h: 1700, seed: 47, spawn: [140, 1200, 0], trees: 150,
+    pal: {
+      grass: ['#7a8458', '#86905e', '#6a744c'], light: '#a8b07a', dark: '#4a5236', path: '#b8a888', pathDark: '#7a6a50',
+      water: '#4a7a8a', waterLight: '#b0d0d8', bank: '#5a5a48', shallow: '#80a8b0', tree: ['#2e4a34', '#3e5c40', '#6a8a5a'],
+      trunk: '#3a2a1c', rock: '#9a948a', rockDark: '#5e5a54', flowers: null,
+      wall: '#b8ab94', wallDark: '#8a7c66', trimCol: '#7a4a2a',
+      tint: 'rgba(170,190,230,0.10)', leaf: '#eef2f8', leafN: 40, wind: 0.9, mood: 'wild',
+    },
+    paths: [
+      [[0, 1200], [400, 1180], [800, 1100], [1100, 950], [1300, 900]],
+      [[1300, 900], [1650, 800], [1900, 600], [2100, 430], [2350, 320]],
+      [[1300, 900], [1700, 1050], [2200, 1100], [2600, 1100]],
+    ],
+    water: [{ pts: [[900, -40], [950, 400], [1000, 800], [1060, 1150], [1000, 1740]], w: 70, fords: [[1034, 985, 64]] }],
+    cliffs: [{ pts: [[1700, -40], [1750, 300], [1790, 470]], w: 100 }, { pts: [[2640, 560], [2380, 660], [2240, 780]], w: 100 }],
+    clear: [[140, 1200, 130], [1300, 920, 200], [1900, 600, 160], [2350, 320, 170], [2500, 1100, 150], [600, 1210, 120]],
+    groves: [[500, 500, 300, 26], [1400, 1400, 300, 24], [2100, 1450, 260, 20], [2250, 120, 200, 10], [1300, 300, 240, 18]],
+    props: [
+      { type: 'building', x: 1120, y: 700, w: 180, h: 140 }, { type: 'building', x: 1360, y: 1040, w: 170, h: 120 },
+      { type: 'building', x: 1500, y: 620, w: 160, h: 120 },
+      { type: 'fire', x: 1300, y: 960 }, { type: 'cave', x: 2350, y: 250 },
+      { type: 'rocks', x: 2000, y: 520, r: 50, n: 5 }, { type: 'rock', x: 700, y: 900, r: 24 }, { type: 'rock', x: 1800, y: 1250, r: 26 },
+    ],
+  },
+  port: {
+    name: 'The sea port', w: 2600, h: 1600, seed: 61, spawn: [140, 600, 0], trees: 80,
+    pal: {
+      grass: ['#8a9a5a', '#96a664', '#7a8a4c'], light: '#b8c080', dark: '#4a5a2a', path: '#d8c49a', pathDark: '#9a8458',
+      sand: '#e0c896', sandDark: '#b89a6a', water: '#3a5a7a', waterLight: '#8ab0c8', bank: '#c8a878', shallow: '#7aa0b0',
+      tree: ['#2a4a2a', '#3a5a34', '#6a8a4a'], trunk: '#3a2a1c', rock: '#8a8078', rockDark: '#5a524a', flowers: null, palms: 0.4,
+      wall: '#e8dcc4', wallDark: '#b8a07a', trimCol: '#3a6a8a', dome: '#e4ecf0',
+      tint: 'rgba(255,170,110,0.08)', leaf: '#f0d8b0', leafN: 10, wind: 0.9, mood: 'sea',
+    },
+    sand: [{ pts: [[-100, 1150], [600, 1120], [1400, 1150], [2000, 1110], [2700, 1130]], w: 150 }],
+    water: [{ pts: [[-300, 1560], [600, 1480], [1400, 1520], [2000, 1470], [2900, 1500]], w: 560 }],
+    paths: [
+      [[0, 600], [500, 620], [900, 700], [1300, 760], [1700, 740], [2100, 700], [2600, 650]],
+      [[1300, 760], [1300, 1000], [1350, 1120]],
+    ],
+    clear: [[140, 600, 130], [1300, 790, 200], [1360, 1080, 170], [2470, 660, 150], [1760, 720, 110]],
+    groves: [[500, 300, 220, 14], [600, 1000, 220, 14], [2000, 300, 220, 14], [2300, 1000, 200, 12]],
+    props: [
+      { type: 'building', x: 1000, y: 480, w: 240, h: 170 }, { type: 'building', x: 1400, y: 460, w: 260, h: 180, domes: [[1530, 560, 55]] },
+      { type: 'building', x: 1500, y: 880, w: 220, h: 150 }, { type: 'building', x: 880, y: 900, w: 200, h: 140 },
+      { type: 'fountain', x: 1150, y: 830 },
+      { type: 'banner', x: 1250, y: 690, col: '#3a6a8a' }, { type: 'banner', x: 1360, y: 690, col: '#3a6a8a' },
+      { type: 'boat', x: 1150, y: 1190, a: 0.2, col: '#5a3a24' }, { type: 'boat', x: 1580, y: 1200, a: -0.3, col: '#3a4a5a' }, { type: 'boat', x: 1900, y: 1180, a: 0.1, col: '#6a4a2a' },
+      { type: 'rocks', x: 2400, y: 1150, r: 60, n: 5 }, { type: 'rock', x: 700, y: 400, r: 22 },
     ],
   },
 };
@@ -218,12 +300,10 @@ function* sceneTinatin() {
   yield card([
     'The king gave his leave gladly, and kissed Avtandil like a son.',
     'Avtandil rode to his own city and made his faithful Shermadin lord in his place. "Wait for me three years," he told him. "If I do not come back, tell the king I am dead, and give my treasure to the poor." Then he slipped away from his own men, and rode out alone.',
-    'He searched the whole face of the earth, asking every traveller he met. No one had seen a knight in a panther\'s skin.',
-    'Two years and nine months went by. He had decided to turn home when, in a wild country where he had seen no man for a month...',
   ], 'road');
-  yield act(() => { Story.flag('leftHome'); Story.enterRegion('wild'); });
+  yield act(() => { Story.flag('leftHome'); Story.flag('searchBegun'); Story.enterRegion('oasis'); });
   yield fade(0, 1);
-  yield narrate('The wild country, nearly three years later. Somewhere out here is the knight. The gold star points the way; the white feather marks something you may do if you wish.');
+  yield narrate('The first year: the caravan roads of the south, where every traveller in the world passes sooner or later. Ask after the knight. The gold star points to the next lead; the white feather, to things you may do if you wish.');
 }
 
 /* ---------- scenes: the wild country ---------- */
@@ -239,11 +319,8 @@ function* sceneAmbush() {
     yield act(() => Story.ledgerAdd('deed', 'Offered a road bandit your purse rather than your sword. He wanted both.'));
   }
   const r = yield duel(1);
-  yield* afterMercy(r, 'road bandit');
+  yield* judged(r, 'roadBandit', 'the road bandit', 'and took his purse.');
   yield act(() => { b.visible = false; Story.flag('banditDone'); });
-}
-function* afterMercy(r, label) {
-  yield act(() => Story.ledgerAdd('deed', r && r.mercy === 'spare' ? `Spared the ${label}.` : `Showed no mercy to the ${label}.`));
 }
 function* talkTraveller() {
   if (Story.has('travellersMet')) { yield say('Traveller', 'East, through the pass, toward the cliffs. He rides slowly. God keep you, rider.'); return; }
@@ -277,9 +354,18 @@ function* sceneChief() {
   yield say('Robber chief', 'Stop there. This pass is mine, and everyone who crosses it pays. You look like a man who can pay a great deal.');
   yield say('Avtandil', 'I am looking for a knight in a panther\'s skin.');
   yield say('Robber chief', 'Then you are a fool twice over. Whatever passed this way, it did not stop to pay me, and neither will you, it seems. Pay me, or bleed.');
+  let D = 2;
+  if (Story.has('spared_roadBandit')) {
+    yield say('Road bandit', 'Chief... that is the one who let me live, on the road. I will not draw on him.');
+    yield narrate('The road bandit you spared sheathed his sword and walked off into the rocks, and the other robber went with him. The chief stood alone.');
+    yield hide('hench1', 'hench2');
+    yield act(() => { Story.ledgerAdd('deed', 'The road bandit you spared would not fight you at the pass, and took the other robber with him. Sparing paid: the chief stands alone.'); });
+    D = { ...DUELS[2], key: 'chiefAlone', foe: { ...DUELS[2].foe, hp: 130 } };
+  }
   yield focusOn(null);
-  const r = yield duel(2);
-  yield* afterMercy(r, 'robber chief');
+  const r = yield duel(D);
+  yield* judged(r, 'chief', 'the robber chief', 'and took the tolls of his pass.');
+  if (r && r.mercy === 'spare') yield act(() => Mercy.spare('the robber chief in the pass below the cliffs'));
   yield act(() => { for (const id of ['chief', 'hench1', 'hench2']) { const n = World.npc(id); if (n) n.visible = false; } Story.flag('chiefDone'); });
   yield narrate('His men scatter into the rocks. The pass is open. Avtandil followed the knight\'s trail for two days and two nights, without stopping to eat, until high cliffs rose before him, full of caves.');
 }
@@ -367,6 +453,322 @@ function* sceneEnd() {
   yield act(() => Story.nextChapter());
 }
 
+/* ---------- the three-year search ----------
+   Invented around stanzas 128-133. Each year Avtandil follows a rumour of a knight in a spotted skin, and each turns
+   out false: in the poem no one he asked had seen Tariel. Fights on the way follow one rule. Finishing a beaten man
+   pays now (what he carried); sparing pays later: the Leopard rides with you in the mountains, the captain of the pass
+   helps you at the port, the road bandit will not fight you at the cliffs, and the robber chief may find you in a
+   later chapter (engine/field.js Mercy). */
+Object.assign(LOOK, {
+  leopard: { ...LOOK.bandit, cloth: '#c9a45a', clothDark: '#8e6e34', spots: '#3a2410', hat: 'cap', capCol: '#c9a45a', mask: false, moustache: true, coat: 0.5, sash: '#5a2a18', cape: '#b08a44' },
+  leopardHerd: { ...LOOK.traveller, cloth: '#8a7a5a', clothDark: '#5e5240', scarf: '#c9a45a', moustache: true, noSword: false },
+  leopardBrother: { ...LOOK.bandit, cloth: '#7a5a34', clothDark: '#523c22', spots: '#2a1a0c', mask: false, beard: true, scarf: '#5a2a18', coat: 0.4 },
+  caravanMaster: { ...LOOK.servant, cloth: '#2d5a6a', clothDark: '#1e3e4a', trim: '#d9a441', sash: '#d9a441', turban: '#d9c49a', beard: true, coat: 0.85 },
+  innkeeper: { ...LOOK.servant, cloth: '#9a6a3a', clothDark: '#6e4a26', turban: '#f0e6d0', coat: 0.7, moustache: true },
+  widow: { ...LOOK.asmat, cloth: '#4a3a4a', clothDark: '#2e242e', veil: '#d8cdb8' },
+  pilgrim: { ...LOOK.traveller, cloth: '#e0d6c0', clothDark: '#b0a68e', scarf: '#ffffff', beard: true },
+  elder: { ...LOOK.traveller, cloth: '#5a4a3a', clothDark: '#3e3328', hat: 'cap', capCol: '#3a2a1c', beard: true, hair: '#d8d4cc', coat: 0.8 },
+  shepherd: { ...LOOK.traveller, cloth: '#7a6a4a', clothDark: '#544832', hat: 'cap', capCol: '#4a3a28', coat: 0.5 },
+  hermit: { ...LOOK.traveller, cloth: '#8a7458', clothDark: '#5e4e3a', hat: 'scarf', scarf: '#cfcac0', hair: '#cfcac0', beard: true, coat: 0.9 },
+  passCaptain: { ...LOOK.chief, cloth: '#3a3a44', clothDark: '#24242c', trim: '#8a8a94', cape: '#2a2a32', sash: '#6a6a74', mail: true },
+  watchman: { ...LOOK.traveller, cloth: '#3a4a5a', clothDark: '#26323e', hat: 'cap', capCol: '#2a3440', beard: true, noSword: false },
+  harbourGuard: { ...LOOK.servant, cloth: '#6a2a2a', clothDark: '#4a1c1c', turban: '#e8e0cc', noSword: false, blade: '#8a5a2b', wood: true },
+  harbourmaster: { ...LOOK.servant, cloth: '#1f4a5a', clothDark: '#143440', turban: '#e8dcc0', beard: true, coat: 0.9 },
+  fishwife: { ...LOOK.asmat, cloth: '#5a7a8a', clothDark: '#3a5462', veil: '#e8e0cc' },
+  furrier: { ...LOOK.servant, cloth: '#e4cf9a', clothDark: '#b9975a', spots: '#2a1a0c', turban: '#7a4a1e', coat: 0.8, moustache: true },
+  champion: { ...LOOK.shermadin, cloth: '#7a2a3a', clothDark: '#521c28', capCol: '#2a1a12', beard: true },
+});
+Object.assign(PORTRAIT, {
+  Innkeeper: 'innkeeper', 'Caravan master': 'caravanMaster', 'The widow': 'widow', Pilgrim: 'pilgrim', 'The Leopard': 'leopard',
+  'The village elder': 'elder', Shepherd: 'shepherd', 'The herdsman': 'leopardHerd', 'Frozen traveller': 'traveller', 'Captain of the pass': 'passCaptain',
+  'The Leopard\'s brother': 'leopardBrother', 'The hermit': 'hermit', 'A fishwife': 'fishwife', 'The harbour watchman': 'watchman',
+  'Harbour guard': 'harbourGuard', 'The harbourmaster': 'harbourmaster', 'The furrier': 'furrier', 'The port champion': 'champion',
+});
+// a duel described in place (Duel.start takes one), for the fights of the search
+function fight(o) {
+  return {
+    key: o.key, kicker: o.kicker, title: o.title, where: o.where, theme: o.theme || 'road', bg: o.bg, lesson: o.lesson,
+    spar: o.spar, sparLine: o.sparLine, kneelLine: o.kneelLine,
+    spareLine: o.spareLine || 'He limps away. Let the road remember it.', finishLine: o.finishLine || 'You end it.',
+    foe: { name: o.name, look: o.look, hp: o.hp, comp: o.comp || 85, scale: o.scale || 1,
+      ai: { wind: [0.48, 0.64], heavyWind: [0.62, 0.85], heavyChance: 0.08, combo: 1, comboChance: 0.4, think: [0.75, 1.1], aggro: 0.58, switch: 0.32, dmg: 10, heavyDmg: 20, reach: 130, speed: 150, compRegen: 5, ...(o.ai || {}) } },
+  };
+}
+const NOW = 20, LATER = 45;   // gold: what a beaten man carried, and what a spared one brings back later
+// finishing pays now; sparing is remembered (flag spared_<key>), and pays later
+function* judged(r, key, who, took) {
+  if (r && r.mercy === 'spare') yield act(() => { Story.flag('spared_' + key); Story.ledgerAdd('deed', `Spared ${who}. Sparing pays later.`); });
+  else if (r && r.mercy === 'finish') yield act(() => { Story.flag('finished_' + key); const got = Kit.gain({ gold: NOW }); Story.ledgerAdd('deed', `Cut down ${who}, ${took} (+${got})`); });
+}
+const hide = (...ids) => act(() => { for (const id of ids) { const n = World.npc(id); if (n) n.visible = false; } });
+
+/* ----- the first year: the caravan roads ----- */
+function* talkInnkeeper() {
+  const f = Story.state.flags;
+  if (!f.rumour1) {
+    yield say('Innkeeper', 'Welcome, rider. Water for your horse, a roof for you, and all the news of the roads, at the same price as the water.');
+    yield say('Avtandil', 'I am looking for a knight who wears a panther\'s skin, and a cap of the same. He weeps as he rides.');
+    yield say('Innkeeper', 'A panther\'s skin... There is a man in a spotted skin who works the south road, by the dry well. The caravans call him the Leopard. But weeping? He makes other men weep.');
+    const c = yield choose('Avtandil', 'It is the first word of anything like him.', ['"Then I will see this Leopard for myself."', '"Spotted skins are common. Still, I will look."']);
+    yield say('Avtandil', c === 0 ? 'Then I will see this Leopard for myself.' : 'Spotted skins are common enough. Still, I will go and look.');
+    yield say('Innkeeper', 'South past the palms, then, to the dry well. And if he is your knight, tell him he owes me for three camels.');
+    yield act(() => Story.flag('rumour1'));
+  } else if (!f.leopardDone) yield say('Innkeeper', 'South past the palms, to the dry well. Mind yourself.');
+  else if (f.spared_leopard) yield say('Innkeeper', 'They say the Leopard was seen walking north in his shirt, with no skin and no sword. You let him go? Well. God sees.');
+  else yield say('Innkeeper', 'The south road is quiet. The caravans will drink to you tonight.');
+}
+function* talkWidow() {
+  const f = Story.state.flags;
+  if (f.ringReturned) { yield say('The widow', 'God keep you on your road, rider. I hope you find the one you are looking for.'); return; }
+  if (f.ringFound) {
+    yield say('Avtandil', 'Is this the ring?');
+    yield say('The widow', 'It is. It is his. I will not ask what you did to get it back. Thank you.');
+  } else if (f.ringBack) {
+    yield say('The widow', 'A boy came running from the south road with my husband\'s ring. The Leopard left it on the well-stone, he said, after a stranger spared his life. Was that you?');
+    yield say('Avtandil', 'It was. It seems he is not all thief.');
+  } else if (!f.widowAsked) {
+    yield say('The widow', 'Rider... The Leopard robbed our caravan on the south road, and took my husband\'s ring. My husband did not live through that day. The ring is all I wanted to keep.');
+    const c = yield choose('Avtandil', 'She does not ask for anything. She only says it.', ['"If I meet him, I will bring it back."', '"I am hunting another man. But I will keep my eyes open."']);
+    yield say('Avtandil', c === 0 ? 'If I meet him, I will bring it back to you.' : 'I am hunting another man. But I will keep my eyes open.');
+    yield act(() => Story.flag('widowAsked'));
+    return;
+  } else { yield say('The widow', 'The Leopard is at the dry well, on the south road. Everyone knows it, and no one goes.'); return; }
+  yield act(() => { Story.flag('ringReturned'); Story.state.maxHp += 6; Story.ledgerAdd('deed', 'Saw a widow\'s ring come home to her. (+6 max health)'); });
+}
+function* talkMaster() {
+  if (Story.has('wagerDone')) { yield say('Caravan master', 'Forty years on the roads, and that was the best shooting I have seen. Or the worst. I forget which.'); return; }
+  yield say('Caravan master', 'You there, with the hunter\'s shoulders. My drivers say no man of the desert can outshoot me. Care to wager?');
+  const c = yield choose('Avtandil', 'He is already stringing his bow.', ['Take the wager. (Archery, optional)', '"Another time."']);
+  if (c === 1) { yield say('Caravan master', 'The butts will be here. So will I.'); return; }
+  const r = yield mini(makeArchery({
+    bg: 'road', title: 'The Caravan Master\'s Wager', sub: 'Hares, goats and an eagle over the palms. Lead the running beasts: aim ahead of them. He shoots too.',
+    kinds: ['hare', 'hare', 'goat', 'eagle'], every: [1.0, 1.8], max: 3, time: 40, rival: { name: 'The caravan master', every: [2.4, 3.8], acc: 0.62 }, hitWord: 'A clean shot!',
+    endText: r => r.hits > r.rival ? `You took ${r.hits}, he took ${r.rival}. "Well," he says to his drivers, "pay the man."` : `He took ${r.rival}, you ${r.hits}. "The desert is my country," he says, kindly enough.`,
+  }));
+  const won = r && r.hits > r.rival;
+  yield act(() => {
+    Story.flag('wagerDone');
+    if (won) { const got = Kit.gain({ gold: 30 }); Story.ledgerAdd('deed', `Beat the caravan master at the bow, and he paid the wager. (+${got})`); }
+    else Story.ledgerAdd('deed', 'Lost a wager at the bow to the caravan master.');
+  });
+  yield say('Caravan master', 'A knight in a panther\'s skin? In forty years of roads I have never seen one. Ask the Leopard on the south road; he sees everyone who passes that way, and robs most of them.');
+}
+function* talkPilgrim() {
+  yield say('Pilgrim', 'I have walked from beyond the sea, and I have seen a thousand faces on the road. None in a panther\'s skin. But a man who looks for something always finds something. Whether it is what he looked for, God decides.');
+}
+function* sceneLeopard() {
+  yield focusOn(1760, 1390);
+  yield say('The Leopard', 'Another rich one, riding alone to my well! Your horse, your purse, your sword. Quickly, now.');
+  yield narrate('A spotted skin hung from his shoulders: a leopard\'s, badly cured, its paws knotted at his throat. Under it was a thief\'s face, and no tears at all.');
+  yield say('Avtandil', 'I hoped you were someone else.');
+  yield say('The Leopard', 'Everyone hopes that. Draw, then.');
+  yield focusOn(null);
+  const r = yield duel(fight({
+    key: 'leopard', kicker: 'The first year', title: 'The Leopard', where: 'The dry well on the south road', theme: 'road',
+    name: 'The Leopard', look: 'leopard', hp: 110, comp: 85, ai: { dmg: 11, comboChance: 0.45 },
+    kneelLine: 'The Leopard throws down his sword and kneels in the dust.', spareLine: 'He runs for the dunes. What you give away is yours.', finishLine: 'You end it. The well is quiet.',
+  }));
+  yield* judged(r, 'leopard', 'the Leopard of the south road', 'and took the caravans\' silver back from his saddlebags.');
+  if (Story.has('spared_leopard')) {
+    yield say('The Leopard', 'You let me live? Then I owe you a life, and I will not forget the face of the man who gave it.');
+    yield narrate('He pulled a ring from his belt, set it on the well-stone, and was gone into the dunes.');
+    yield act(() => Story.flag('ringBack'));
+  } else yield narrate('In his saddlebags: silver, the harness of three camels, and a woman\'s ring.');
+  yield act(() => { if (Story.has('finished_leopard')) Story.flag('ringFound'); });
+  yield hide('leopard', 'lhench1', 'lhench2');
+  yield act(() => Story.flag('leopardDone'));
+  yield narrate('Not the knight. Not even close. The year was turning; the road east led on toward the mountains.');
+}
+function* sceneYear1End() {
+  yield fade(1, 0.8);
+  yield card([
+    'A year went by on the caravan roads. Avtandil asked every traveller he met, at every well and every fire. No one had seen a knight in a panther\'s skin.',
+    'He rode north, into the mountains where the herdsmen live and the snow comes early.',
+  ], 'road');
+  yield act(() => { Story.flag('year1Done'); Story.enterRegion('heights'); });
+  yield fade(0, 1);
+  yield narrate('The second year: the high passes. Ask in the herdsmen\'s village.');
+}
+
+/* ----- the second year: the high passes ----- */
+function* talkElder() {
+  const f = Story.state.flags;
+  if (!f.rumour2) {
+    yield say('The village elder', 'A rider from the lowlands, in this season? You must be lost, or looking for something.');
+    yield say('Avtandil', 'Looking. For a knight in a panther\'s skin, who weeps.');
+    yield say('The village elder', 'There is a wild man in the high caves above the pass. The shepherds hear him at night, weeping, and they say he wears the skin of a beast. No one goes up there. The robbers of the pass see to that.');
+    const c = yield choose('Avtandil', 'Weeping, in a beast\'s skin. Your heart is pounding.', ['"Then I go up there."', '"Robbers will not stop me."']);
+    yield say('Avtandil', c === 0 ? 'Then I go up there, today.' : 'Robbers will not stop me. Which way?');
+    yield say('The village elder', 'The north path, past the falls. And if you have a sword to spare: a lion has been taking our sheep on the slopes. The shepherds would bless you.');
+    yield act(() => Story.flag('rumour2'));
+  } else if (!f.hermitMet) yield say('The village elder', 'The north path, past the falls, up to the caves.');
+  else yield say('The village elder', 'So he was not your knight. Well. A hermit has his own sorrows, and the mountain keeps them.');
+}
+function* talkShepherd() {
+  const lair = Field.cur && Field.cur.lairs[0];
+  if (lair && Story.has(Field.flagKey('lair', 0))) yield say('Shepherd', 'The lion is dead? Then my sheep can graze the high slope again. God bless your arm, rider.');
+  else yield say('Shepherd', 'At night we hear him up there, the wild man, weeping like a child. And the lion, too, on the slopes. Between the two of them, nobody sleeps.');
+}
+function* talkHerdsman() {
+  if (Story.has('leopardAlly')) { yield say('The herdsman', 'When you go up to the caves, I will be at the falls. Those men know me.'); return; }
+  yield say('The herdsman', 'You! The rider of the dry well! Do you not know me? Without the skin, I suppose not.');
+  yield say('Avtandil', 'The Leopard.');
+  yield* leopardRepays();
+}
+function* leopardRepays() {
+  yield say('The herdsman', 'Not any more. I herd another man\'s goats now, and I sleep better than I did. Listen: the robbers of the pass wait above the falls. I rode with men like them once. I will ride with you, and they will not take you from behind.');
+  yield say('The herdsman', 'And take this. It is from the silver I did not spend on wine. You gave me my life; it is a poor price for it.');
+  yield act(() => { Story.flag('leopardAlly'); const got = Kit.gain({ gold: LATER }); Story.ledgerAdd('deed', `The Leopard you spared, now a herdsman, rode with you to the pass. Sparing paid. (+${got})`); });
+}
+function* talkFrozen() {
+  if (Story.has('cloakGiven')) { yield say('Frozen traveller', 'Your cloak is warmer than mine ever was. I will pray for you every night of my life.'); return; }
+  yield narrate('A traveller lay at the roadside, blue with cold. The robbers of the pass had taken his cloak and his horse.');
+  const c = yield choose('Avtandil', 'You have one cloak, and the mountains ahead.', ['Give him your cloak.', 'Ride on.']);
+  if (c === 1) { yield narrate('He watches you go.'); return; }
+  yield act(() => { Story.flag('cloakGiven'); Story.state.maxHp += 8; Story.ledgerAdd('deed', 'Gave your cloak to a traveller freezing on the road. What you give away is yours. (+8 max health)'); const n = World.npc('frozen'); if (n) n.pose = 'stand'; });
+  yield say('Frozen traveller', 'God... God keep you. What you give away is yours, they say. You have given me my life.');
+}
+function* sceneAmbush2() {
+  yield focusOn(1960, 560);
+  yield say('Captain of the pass', 'That is far enough, lowlander. Nobody goes up to the caves. The wild man up there is ours: he frightens off the curious, and we keep what they drop.');
+  let hp = 1;
+  if (Story.has('spared_leopard')) {
+    if (!Story.has('leopardAlly')) {
+      yield narrate('Hooves on the path behind: the Leopard, without his skin, a herdsman\'s staff in one hand and a sword in the other.');
+      yield* leopardRepays();
+    }
+    yield narrate('The Leopard rode up beside you. "Those two are mine," he said, and the captain\'s men looked at each other and backed away down the rocks.');
+    yield hide('rob1', 'rob2');
+  } else if (Story.has('finished_leopard')) {
+    yield say('The Leopard\'s brother', 'Wait. I know that horse. You are the one who killed my brother at the dry well. This one is mine, captain.');
+    yield focusOn(null);
+    const b = yield duel(fight({
+      key: 'brother', kicker: 'The second year', title: 'The Leopard\'s Brother', where: 'The pass above the falls', theme: 'dawn',
+      name: 'The Leopard\'s brother', look: 'leopardBrother', hp: 100, comp: 80, ai: { dmg: 10, aggro: 0.68 },
+      kneelLine: 'He drops his sword and kneels, weeping for his brother.', spareLine: 'He stumbles away down the rocks.',
+    }));
+    hp = b && b.hp != null ? Math.max(0.4, b.hp) : 1;
+    yield* judged(b, 'brother', 'the Leopard\'s brother', 'and that was two brothers.');
+    yield hide('rob1');
+  }
+  yield focusOn(null);
+  const r = yield duel(fight({
+    key: 'captain', kicker: 'The second year', title: 'The Captain of the Pass', where: 'The pass above the falls', theme: 'dawn',
+    lesson: 'A red glint cannot be blocked or parried. Dodge back with {Space}.',
+    name: 'Captain of the pass', look: 'passCaptain', hp: 150, comp: 105, scale: 1.08,
+    ai: { heavyChance: 0.25, combo: 2, comboChance: 0.45, dmg: 12, heavyDmg: 24, speed: 155, think: [0.65, 1.0] },
+    kneelLine: 'The captain drops his sword. "Enough. Enough!"', spareLine: 'He runs for the snows, and does not look back.',
+  }), { hpFrac: hp });
+  yield* judged(r, 'captain', 'the captain of the pass', 'and took the toll he had gathered from a hundred travellers.');
+  yield hide('captain', 'rob1', 'rob2');
+  yield act(() => Story.flag('ambushDone'));
+  yield narrate('The path to the caves lies open.');
+}
+function* sceneHermit() {
+  yield focusOn(2350, 300);
+  yield act(() => { const h = World.npc('hermit'); if (h) h.visible = true; });
+  yield walk('hermit', 2350, 330, 40);
+  yield narrate('A wild man came out of the cave: long white hair, a beard to his waist, a goatskin over his shoulders. He was weeping.');
+  yield say('Avtandil', 'Peace, father. I am looking for a knight in a panther\'s skin...');
+  yield say('The hermit', 'A knight? I was a knight once, son. Then I lost what I loved, and the mountain took me in. Now I weep for her at night, and the shepherds think I am a demon.');
+  yield say('Avtandil', 'Have you seen another like you? Young, in a panther\'s skin, on a black horse?');
+  yield say('The hermit', 'No. But I will tell you what I know of such men, because I am one. Grief drives them away from men, toward the beasts. Do not look for him where people live. Look where no one lives at all, where even the herdsmen do not go.');
+  const c = yield choose('Avtandil', 'He is right, and it is cold comfort.', ['"God keep you, father. May your grief end."', '"Come down with me. The village will take you in."']);
+  yield say('The hermit', c === 0 ? 'It will end when I do. Go, and find your knight.' : 'They would, too; they are good people. But the mountain is used to me. Go.');
+  yield focusOn(null);
+  yield act(() => { Story.flag('hermitMet'); Story.ledgerAdd('deed', 'Met the weeping hermit of the high caves. Not the knight; but he told you to look where no one lives.'); });
+  yield narrate('The second year was ending. The road east goes down out of the mountains, toward the sea.');
+}
+function* sceneYear2End() {
+  yield fade(1, 0.8);
+  yield card([
+    'Another year went by in the mountains and on the roads beyond them. Snow came, and went, and came again. No one had seen a knight in a panther\'s skin.',
+    'In the spring of the third year he came down to the sea, to a port where ships come in from every shore.',
+  ], 'road');
+  yield act(() => { Story.flag('year2Done'); Story.enterRegion('port'); });
+  yield fade(0, 1);
+  yield narrate('The third year: a sea port, with ships from every shore and every rumour in the world. Ask in the market.');
+}
+
+/* ----- the third year: the sea port ----- */
+function* talkFishwife() {
+  if (!Story.has('rumour3')) {
+    yield say('A fishwife', 'Fish! Fresh fish! What, no basket? Then what do you want?');
+    yield say('Avtandil', 'A knight in a panther\'s skin. Have you seen one?');
+    yield say('A fishwife', 'Ha! You are the second man to ask me this month. I saw him myself: a man in a panther\'s coat, spots and all, going down to the quay. They say he took ship for the islands. Ask at the harbour house; they write down every soul who sails.');
+    const c = yield choose('Avtandil', 'Nearly three years, and a month too late?', ['"A month ago. I am close."', '"Do not tell me I have missed him by a month."']);
+    yield say('Avtandil', c === 0 ? 'A month ago. Then I am close at last.' : 'Do not tell me I have missed him by a month.');
+    yield say('A fishwife', 'Down the hill to the quay, then. Go on. My fish will not sell themselves while you stand there.');
+    yield act(() => Story.flag('rumour3'));
+  } else yield say('A fishwife', 'The harbour house, down by the quay. Fish! Fresh fish!');
+}
+function* sceneHarbour() {
+  if (Story.has('spared_captain')) {
+    yield focusOn(1340, 990);
+    yield say('The harbour watchman', 'Halt there, stranger... No. Wait. It is you. The rider of the pass.');
+    yield say('Avtandil', 'The captain of the pass. Here?');
+    yield say('The harbour watchman', 'Watchman of the harbour now, and an honest one, God help me. You let me live, so I thought I might as well live well. What do you need?');
+    yield say('Avtandil', 'A knight in a panther\'s skin. They say he took ship from here a month ago.');
+    yield say('The harbour watchman', 'I know the man they mean. He took no ship. Go up to the furrier\'s stall at the top of the market, and you will see. And take this for your road: the first honest silver I ever earned. I would like it to go somewhere good.');
+    yield act(() => { const got = Kit.gain({ gold: LATER }); Story.ledgerAdd('deed', `The captain of the pass you spared, now a harbour watchman, set you on the right road. Sparing paid. (+${got})`); });
+  } else {
+    yield focusOn(1260, 960);
+    yield say('Harbour guard', 'Halt! Foreigners do not come down to the quay asking questions. The harbourmaster says that is how spies come in.');
+    yield say('Avtandil', 'I am no spy. I am looking for a man.');
+    yield say('Harbour guard', 'Tell it to my stick.');
+    yield focusOn(null);
+    yield duel(fight({
+      key: 'guard', kicker: 'The third year', title: 'The Harbour Guard', where: 'The quay', theme: 'sea', bg: 'shore', spar: true,
+      sparLine: 'The guard lowers his stick, out of breath. "All right, all right. Go in."',
+      name: 'Harbour guard', look: 'harbourGuard', hp: 120, comp: 90, ai: { dmg: 9 },
+    }));
+    yield say('The harbourmaster', 'A knight in a panther\'s skin, sailing from my quay? Not in my book. I know who the fools are talking about, though: go up to the furrier\'s stall, at the top of the market.');
+  }
+  yield focusOn(null);
+  yield act(() => Story.flag('harbourDone'));
+}
+function* talkHarbourmaster() {
+  yield say('The harbourmaster', Story.has('harbourDone') ? 'The furrier\'s stall, at the top of the market. Ask him about his apprentice.' : 'Every ship, every soul, every bale. It is all in my book.');
+}
+function* talkFurrier() {
+  const f = Story.state.flags;
+  if (!f.harbourDone) { yield say('The furrier', 'Panther skins! Leopard, lynx, the finest in the world! For you, my lord, a coat fit for a king of India!'); return; }
+  if (f.furrierDone) { yield say('The furrier', 'If you find your weeping knight, my lord, send him to me. I will make him a new coat for nothing.'); return; }
+  yield say('The furrier', 'Panther skins! Leopard, lynx, the finest in the world! For you, my lord, a coat fit for a king of India!');
+  yield say('Avtandil', 'Your apprentice. He wore one of these down to the quay, a month ago.');
+  yield say('The furrier', 'He did! He walked up and down all day in it, and sold three. People here think it is the fashion in India. Is that what brought you? A coat?');
+  yield say('Avtandil', 'No. A man. The one man in the world who wears a panther\'s skin for grief, and not for fashion.');
+  yield say('The furrier', 'Then I am sorry, my lord. I have sold a hundred skins, and never one to a man who wept.');
+  yield narrate('Avtandil walked out of the market and sat down on the sea wall. Nearly three years: every road, every well, every fire. And nothing.');
+  const c = yield choose('Avtandil', 'The sea is very wide.', ['"One more road. Then home, and I tell her it was a vision."', '"I swore it. I will look until the last day."']);
+  yield say('Avtandil', c === 0 ? 'One more road. Then home, and I will tell her it was a vision.' : 'I swore it. I will look until the very last day.');
+  yield act(() => Story.flag('furrierDone'));
+  yield narrate('The road east leads inland, into wild country where no one lives.');
+}
+function* talkChampion() {
+  if (Story.has('champDone')) { yield say('The port champion', 'Six years unbeaten, and a stranger off the road ends it. Come back next spring and give me my revenge.'); return; }
+  yield say('The port champion', 'You have a soldier\'s walk, stranger. Every spring I stand in this square and fight any man who wants to try me. Wooden blades; nobody dies. Nobody has beaten me in six years.');
+  const c = yield choose('Avtandil', 'A crowd is already gathering.', ['Take up a wooden blade. (A bout, optional)', '"Another time."']);
+  if (c === 1) { yield say('The port champion', 'They all say that.'); return; }
+  yield duel(fight({
+    key: 'champ', kicker: 'A bout in the square', title: 'The Port Champion', where: 'The market square', theme: 'sea', bg: 'shore', spar: true,
+    sparLine: 'The champion lowers his blade, laughing. "Six years! Well, it had to end some time."',
+    name: 'The port champion', look: 'champion', hp: 150, comp: 110, scale: 1.06,
+    ai: { heavyChance: 0.18, combo: 2, comboChance: 0.5, dmg: 11, heavyDmg: 20, speed: 160, think: [0.65, 1.0] },
+  }));
+  yield act(() => { Story.flag('champDone'); const got = Kit.gain({ gold: 30 }); Story.ledgerAdd('deed', `Beat the port champion in the square, with wooden blades. The crowd's wagers came to you. (+${got})`); });
+}
+function* sceneSearchEnd() {
+  yield fade(1, 0.8);
+  yield card([
+    'He searched the whole face of the earth, asking every traveller he met. No one had seen a knight in a panther\'s skin.',
+    'Two years and nine months went by. He had decided to turn home when, in a wild country where he had seen no man for a month...',
+  ], 'road');
+  yield act(() => { Story.flag('year3Done'); Story.enterRegion('wild'); });
+  yield fade(0, 1);
+  yield narrate('The wild country, nearly three years later. Somewhere out here is the knight. The gold star points the way; the white feather marks something you may do if you wish.');
+}
+
 /* ---------- chapter hooks: who is where, what triggers what, where the star points ---------- */
 const CHAPTER = {
   num: 1, short: 'Chapter 1', title: 'Chapter 1: The Weeping Knight', saveKey: 'tigersSkin.ch1',
@@ -379,10 +781,10 @@ const CHAPTER = {
   intro: sceneIntro,
   resume(f) {
     if (!f.introDone) return { scene: sceneIntro };
-    const region = f.leftHome ? 'wild' : 'hunt';
-    if (f.asmatMet) return { region, scene: sceneEnd };
-    if (f.streamSeen && !f.leftHome) return { region, scene: sceneTinatin };
-    return { region };
+    if (!f.leftHome) return f.streamSeen ? { region: 'hunt', scene: sceneTinatin } : { region: 'hunt' };
+    // saves from before the search was playable went straight to the wild country
+    if (!f.searchBegun || f.year3Done) return f.asmatMet ? { region: 'wild', scene: sceneEnd } : { region: 'wild' };
+    return { region: f.year2Done ? 'port' : f.year1Done ? 'heights' : 'oasis' };
   },
   populate(f, add, key) {
     if (key === 'hunt') {
@@ -411,6 +813,34 @@ const CHAPTER = {
         add({ id: 'hench2', name: 'Robber', look: 'bandit', x: 2040, y: 955, ang: Math.PI });
       }
       add({ id: 'asmat', name: 'Asmat', look: 'asmat', x: 2585, y: 625, ang: Math.PI * 0.75, visible: !!f.caveSeen, talk: sceneAsmat, prompt: 'Speak with the woman' });
+    } else if (key === 'oasis') {
+      add({ id: 'innkeeper', name: 'Innkeeper', look: 'innkeeper', x: 1330, y: 775, ang: Math.PI / 2, talk: talkInnkeeper });
+      add({ id: 'widow', name: 'The widow', look: 'widow', x: 1160, y: 860, ang: 0, talk: talkWidow });
+      add({ id: 'master', name: 'Caravan master', look: 'caravanMaster', x: 940, y: 440, ang: Math.PI, talk: talkMaster });
+      add({ id: 'pilgrim', name: 'Pilgrim', look: 'pilgrim', x: 1560, y: 865, ang: 2.5, talk: talkPilgrim });
+      if (!f.leopardDone) {
+        add({ id: 'leopard', name: 'The Leopard', look: 'leopard', x: 1760, y: 1385, ang: -2.4, ghost: true });
+        add({ id: 'lhench1', name: 'Bandit', look: 'bandit', x: 1830, y: 1420, ang: -2.6, ghost: true });
+        add({ id: 'lhench2', name: 'Bandit', look: 'banditB', x: 1700, y: 1450, ang: -2.0, ghost: true });
+      }
+    } else if (key === 'heights') {
+      add({ id: 'elder', name: 'The village elder', look: 'elder', x: 1250, y: 880, ang: Math.PI, talk: talkElder });
+      add({ id: 'shepherd', name: 'Shepherd', look: 'shepherd', x: 1370, y: 870, ang: 2.6, talk: talkShepherd });
+      if (f.spared_leopard) add({ id: 'herdsman', name: 'The herdsman', look: 'leopardHerd', x: 1210, y: 1010, ang: -0.6, talk: talkHerdsman });
+      add({ id: 'frozen', name: 'Frozen traveller', look: 'traveller', x: 600, y: 1250, ang: 0.4, pose: f.cloakGiven ? 'stand' : 'lie', reach: 70, talk: talkFrozen });
+      if (!f.ambushDone) {
+        add({ id: 'captain', name: 'Captain of the pass', look: 'passCaptain', x: 1960, y: 560, ang: 2.4, ghost: true });
+        add({ id: 'rob1', name: 'Robber', look: f.finished_leopard ? 'leopardBrother' : 'bandit', x: 2010, y: 610, ang: 2.6, ghost: true });
+        add({ id: 'rob2', name: 'Robber', look: 'banditB', x: 1990, y: 500, ang: 2.2, ghost: true });
+      }
+      add({ id: 'hermit', name: 'The hermit', look: 'hermit', x: 2350, y: f.hermitMet ? 330 : 290, ang: Math.PI / 2, visible: !!f.hermitMet, ghost: true, ...(f.hermitMet ? { talk: function* () { yield say('The hermit', 'Look where no one lives, son. Where even the herdsmen do not go.'); } } : {}) });
+    } else if (key === 'port') {
+      add({ id: 'fishwife', name: 'A fishwife', look: 'fishwife', x: 1240, y: 830, ang: -0.5, talk: talkFishwife });
+      add({ id: 'champion', name: 'The port champion', look: 'champion', x: 1460, y: 830, ang: Math.PI, talk: talkChampion });
+      add({ id: 'harbourmaster', name: 'The harbourmaster', look: 'harbourmaster', x: 1420, y: 1090, ang: Math.PI, talk: talkHarbourmaster });
+      add({ id: 'furrier', name: 'The furrier', look: 'furrier', x: 1760, y: 690, ang: Math.PI / 2, talk: talkFurrier });
+      if (f.spared_captain) add({ id: 'watchman', name: 'The harbour watchman', look: 'watchman', x: 1250, y: 960, ang: 0, ghost: true, talk: function* () { yield say('The harbour watchman', Story.has('harbourDone') ? 'The furrier, at the top of the market. And God keep you.' : 'Down to the quay, stranger?'); } });
+      else add({ id: 'guard', name: 'Harbour guard', look: 'harbourGuard', x: 1250, y: 960, ang: 0, ghost: true });
     }
   },
   trigger(f, key, near) {
@@ -420,6 +850,16 @@ const CHAPTER = {
       if (!f.banditDone && near(720, 925, 120)) return sceneAmbush;
       else if (!f.chiefDone && near(1880, 900, 130)) return sceneChief;
       else if (f.chiefDone && !f.caveSeen && near(2400, 760, 165)) return sceneCave;
+    } else if (key === 'oasis') {
+      if (f.rumour1 && !f.leopardDone && near(1750, 1390, 230)) return sceneLeopard;
+      if (f.leopardDone && near(2480, 770, 130)) return sceneYear1End;
+    } else if (key === 'heights') {
+      if (f.rumour2 && !f.ambushDone && near(1880, 620, 180)) return sceneAmbush2;
+      if (f.ambushDone && !f.hermitMet && near(2350, 330, 180)) return sceneHermit;
+      if (f.hermitMet && near(2540, 1100, 130)) return sceneYear2End;
+    } else if (key === 'port') {
+      if (f.rumour3 && !f.harbourDone && near(1370, 1020, 170)) return sceneHarbour;
+      if (f.furrierDone && near(2540, 650, 130)) return sceneSearchEnd;
     }
     return null;
   },
@@ -435,11 +875,38 @@ const CHAPTER = {
       if (!f.chiefDone) return o('Ride east, toward the cliffs', 1880, 900);
       if (!f.caveSeen) return o('Find the cave in the cliffs', 2400, 760);
       if (!f.asmatMet) { const a = World.npc('asmat'); return o('Speak with the woman at the cave', a.x, a.y); }
+    } else if (k === 'oasis') {
+      if (!f.rumour1) return o('Ask after the knight at the caravanserai', 1330, 775);
+      if (!f.leopardDone) return o('The dry well on the south road: find the Leopard', 1750, 1390);
+      return o('Ride on east, toward the mountains', 2480, 770);
+    } else if (k === 'heights') {
+      if (!f.rumour2) return o('Ask in the herdsmen\'s village', 1250, 880);
+      if (!f.ambushDone) return o('Take the north path up toward the caves', 1880, 620);
+      if (!f.hermitMet) return o('The caves above the pass', 2350, 330);
+      return o('Ride on east, down toward the sea', 2540, 1100);
+    } else if (k === 'port') {
+      if (!f.rumour3) return o('Ask in the market', 1240, 830);
+      if (!f.harbourDone) return o('The harbour house, down by the quay', 1370, 1020);
+      if (!f.furrierDone) return o('The furrier\'s stall, at the top of the market', 1760, 690);
+      return o('Ride on east, into the wild country', 2540, 650);
     }
     return null;
   },
   side(f, k) {
     if (k === 'wild' && !f.verseDone) return { text: 'Optional: compose a verse at the overlook', x: 1060, y: 1440 };
+    const s = (text, x, y) => ({ text: 'Optional: ' + text, x, y });
+    if (k === 'oasis') {
+      if ((f.ringFound || f.ringBack) && !f.ringReturned) return s('bring the ring home to the widow', 1160, 860);
+      if (!f.widowAsked && !f.leopardDone) return s('the widow by the pool', 1160, 860);
+      if (!f.wagerDone) return s('the caravan master\'s wager, at the butts', 940, 440);
+    } else if (k === 'heights') {
+      if (f.spared_leopard && !f.leopardAlly) return s('a herdsman in the village seems to know you', 1210, 1010);
+      if (!f.cloakGiven) return s('a traveller freezing by the road', 600, 1250);
+      const lair = Field.cur && Field.cur.lairs[0];
+      if (f.rumour2 && lair && !Story.has(Field.flagKey('lair', 0))) return s('hunt the lion that takes the sheep', lair.x, lair.y);
+    } else if (k === 'port') {
+      if (!f.champDone) return s('the champion\'s bout in the square', 1460, 830);
+    }
     return null;
   },
 };

@@ -1,4 +1,5 @@
 /* Shared basics: canvas, maths, input, sound, music, text and panel helpers. */
+import { tr } from './lang.js';
 
 export const W = 1280, H = 720, GROUND = 590, TAU = Math.PI * 2;
 // The game draws into one canvas of its own. The React component <GameCanvas> puts it on the page.
@@ -122,6 +123,7 @@ export function sfx(k) {
     case 'hoof': noise(t, 0.05, 'lowpass', 360 + Math.random() * 80, 1, 0.16); break;
     case 'oath': [523, 659, 784, 1047].forEach((f, i) => tone(t + i * 0.1, f, 1.4, 'sine', 0.07)); break;
     case 'wrong': tone(t, 240, 0.25, 'triangle', 0.1, 180); break;
+    case 'coin': [2100, 2800].forEach((f, i) => tone(t + i * 0.07, f, 0.22, 'triangle', 0.06)); tone(t + 0.14, 3300, 0.3, 'sine', 0.04); break;
   }
 }
 
@@ -166,8 +168,11 @@ export const Music = {
 };
 
 /* ---------- text and panels ---------- */
-export function font(size, italic = false, weight = '') { return `${italic ? 'italic ' : ''}${weight} ${size}px Georgia, 'Times New Roman', serif`; }
+// Georgia has no Georgian letters: the browser takes those from the next fonts in the list that have them
+// (Sylfaen on Windows, Noto or Georgian MN on Mac, Android and iPhone)
+export function font(size, italic = false, weight = '') { return `${italic ? 'italic ' : ''}${weight} ${size}px Georgia, Sylfaen, 'Noto Serif Georgian', 'Noto Sans Georgian', 'Georgian MN', 'DejaVu Serif', 'Times New Roman', serif`; }
 export function text(str, x, y, size, col, align = 'center', italic = false, weight = '', outline = true) {
+  str = tr(str);
   ctx.font = font(size, italic, weight);
   ctx.textAlign = align; ctx.textBaseline = 'middle';
   if (outline) { ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(18,10,6,0.85)'; ctx.lineWidth = Math.max(3, size / 7); ctx.strokeText(str, x, y); }
@@ -176,7 +181,7 @@ export function text(str, x, y, size, col, align = 'center', italic = false, wei
 /* Italic text in which {L}, {Space} and the like are drawn as upright key caps, so a key name cannot be misread
    (in italic Georgia an L looks like an I). Centred on x; returns the total width. With draw false it only measures. */
 export function keyText(str, x, y, size, col, draw = true) {
-  const parts = String(str).split(/\{([^}]+)\}/), ks = Math.round(size * 0.78), pad = 7;
+  const parts = tr(String(str)).split(/\{([^}]+)\}/), ks = Math.round(size * 0.78), pad = 7;
   const widths = parts.map((s, i) => { ctx.font = i % 2 ? font(ks, false, '700') : font(size, true); return ctx.measureText(s).width + (i % 2 ? pad * 2 + 6 : 0); });
   const total = widths.reduce((a, b) => a + b, 0);
   if (!draw) return total;
@@ -195,7 +200,7 @@ export function keyText(str, x, y, size, col, draw = true) {
 export function wrap(str, maxW, size, italic = false) {
   ctx.font = font(size, italic);
   const out = [];
-  for (const para of String(str).split('\n')) {
+  for (const para of tr(String(str)).split('\n')) {
     let line = '';
     for (const w of para.split(' ')) {
       const t = line ? line + ' ' + w : w;

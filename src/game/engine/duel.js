@@ -3,6 +3,7 @@ import { animate, drawFighter, makeFighter, setState } from './fighter.js';
 import { THEMES, drawLeaves, drawSideGrass, finishFrame, makeBackdrop, makeGrass, makeLeaves, updateLeaves } from './paint.js';
 import { CHAPTER, DUELS } from './script.js';
 import { bg } from './ui.js';
+import { BASE, Kit } from './kit.js';
 /* The duel engine (from the duel prototype). Duel.start(index, {maxHp, onEnd}) runs one side-view duel
    from the chapter's DUELS list, with the chapter's hero (CHAPTER.hero, or a duel's own `hero`).
    onEnd({result: 'win', mercy: 'spare' | 'finish' | null, hp}) fires when the player continues after winning; hp is the
@@ -11,20 +12,24 @@ import { bg } from './ui.js';
    Losing offers a retry. */
 
 export const Duel = (() => {
-  let active = false, opts = null, duelIdx = 0, hero = null, theme = null, backdrop = null, grass = null, leaves = [];
+  let active = false, opts = null, duelIdx = 0, curD = null, hero = null, theme = null, backdrop = null, grass = null, leaves = [];
   let player = null, foe = null, particles = [], texts = [], hints = [], stats = null;
+  let st = BASE;   // what the hero's gear does for him in this fight (kit.js)
   let scene = 'intro', sceneT = 0, now = 0, slowT = 0, shake = 0, endInfo = null, redFlash = 0;
   const seen = {};
   const backdrops = {};
 
+  // a duel is an index into the chapter's DUELS, or a duel's own description (the fights in the field are made up as they happen)
+  const bkey = (i, D) => typeof i === 'object' ? 'theme:' + D.theme : i;
   function start(i, o) {
-    opts = o || {}; duelIdx = i; const D = DUELS[i];
+    opts = o || {}; duelIdx = i; const D = curD = typeof i === 'object' ? i : DUELS[i];
     theme = THEMES[D.theme];
-    backdrop = D.bg ? bg(D.bg) : backdrops[i] || (backdrops[i] = makeBackdrop(theme, 11 + i * 7));
+    backdrop = D.bg ? bg(D.bg) : backdrops[bkey(i, D)] || (backdrops[bkey(i, D)] = makeBackdrop(theme, typeof i === 'object' ? 41 : 11 + i * 7));
     grass = D.deck ? { back: [], front: [] } : makeGrass(theme); leaves = makeLeaves(theme.leafN);
-    const maxHp = opts.maxHp || 100;
     hero = D.hero || CHAPTER.hero;
-    player = makeFighter({ name: hero.name, look: hero.look, x: 440, facing: 1, hp: maxHp });
+    st = opts.stats || Kit.stats(hero.name);
+    const maxHp = (opts.maxHp || 100) + (st.hp || 0);
+    player = makeFighter({ name: hero.name, look: Kit.look(hero.name, hero.look), x: 440, facing: 1, hp: maxHp });
     player.hp = Math.max(1, Math.round(maxHp * (opts.hpFrac || 1)));
     foe = makeFighter({ name: D.foe.name, look: D.foe.look, x: 840, facing: -1, hp: D.foe.hp, comp: D.foe.comp, scale: D.foe.scale, ai: { ...D.foe.ai } });
     particles = []; texts = []; hints = []; stats = { parries: 0, hitsTaken: 0, cuts: 0, time: 0 };
@@ -51,18 +56,18 @@ export const Duel = (() => {
   // A parry counts if L was tapped any time from just before the glint until the blow lands (the glint is the
   // cue, so tapping the moment you see it must work). Three or more taps in a burst is mashing, and never parries.
   function parryTimed(p, e) {
-    const from = e.glintAt != null ? e.glintAt - 0.08 : now - PARRY_WINDOW;
+    const from = e.glintAt != null ? e.glintAt - 0.08 * (1 + st.focus) : now - PARRY_WINDOW * (1 + st.focus);
     if (p.parryAt < from) return false;
     if ((p.presses || []).filter(t => t > from - 0.5).length >= 3) { hint('mash', 'Don\'t mash L. One tap, when you see the glint.'); return false; }
     return true;
   }
 
   function damage(e, n, x, y) {
-    e.hp = Math.max(0, e.hp - n); e.flash = 0.15; shake = Math.max(shake, 7);
+    e.hp = Math.max(0, e.hp - Math.round(n)); e.flash = 0.15; shake = Math.max(shake, 7);
     sfx(e.look.wood ? 'wood' : 'hit'); sparks(x, y, 8, '#fff1d6', 260); slash(x, y, -0.6 + Math.random() * 1.2);
     if (e.hp <= 0) {
       setState(e, 'kneel'); e.vx = 0; slowmo(0.6); sfx('win');
-      floatText(e.x, GROUND - 230, DUELS[duelIdx].spar ? 'He yields' : 'Defeated', '#f6e2b0', 38);
+      floatText(e.x, GROUND - 230, curD.spar ? 'He yields' : 'Defeated', '#f6e2b0', 38);
     }
   }
   function breakGuard(e) {
@@ -75,8 +80,8 @@ export const Duel = (() => {
     const d = Math.abs(e.x - p.x);
     if (d > P_REACH * (e.scale > 1 ? 1.05 : 1) || e.state === 'kneel' || Math.sign(e.x - p.x) !== p.facing) return;
     const x = (p.x + e.x) / 2 + 10, y = GROUND - LINE_Y[p.line];
-    if (e.state === 'broken') { damage(e, 24, x, y); return; }
-    if (e.state === 'parried' || e.state === 'overextended') { damage(e, 18, x, y); e.comp -= 8; if (e.hp > 0 && e.state === 'overextended') setState(e, 'hurt'); return; }
+    if (e.state === 'broken') { damage(e, 24 * st.dmg, x, y); return; }
+    if (e.state === 'parried' || e.state === 'overextended') { damage(e, 18 * st.dmg, x, y); e.comp -= 8 * st.brk; if (e.hp > 0 && e.state === 'overextended') setState(e, 'hurt'); return; }
     // a wary foe (ai.read) sometimes sees a cut coming and turns it aside; the more composed he is, the likelier
     if (e.ai.read && (e.state === 'idle' || e.state === 'switch') && Math.random() < e.ai.read * clamp(e.comp / e.maxComp, 0, 1)) {
       sfx('parry'); sparks(x, y, 18, '#ffe7a0', 420); shake = Math.max(shake, 8);
@@ -89,7 +94,7 @@ export const Duel = (() => {
     const committed = e.state === 'windup' || e.state === 'strike' || e.state === 'recover';
     if (e.chain >= 2 && !(e.state === 'windup' && e.atk && e.atk.heavy)) {
       e.chain = 0; sfx(e.look.wood ? 'wood' : 'clang'); sparks(x, y, 12, '#ffd76a');
-      e.comp -= 4; e.compDelay = 2.2; e.guard = p.line;
+      e.comp -= 4 * st.brk; e.compDelay = 2.2; e.guard = p.line;
       floatText(x, y - 40, 'Deflected', '#e9d9b8', 22);
       hint('deflect', 'He deflects a third cut in a row. Mix in parries and dodges.');
       startAttack(e, 0, 0.7);
@@ -97,7 +102,7 @@ export const Duel = (() => {
     }
     if (!committed && e.state !== 'hurt' && e.guard === p.line) {
       sfx(e.look.wood ? 'wood' : 'block'); sparks(x, y, 10, '#ffd76a'); setState(e, 'guardHit');
-      e.comp -= 12; e.compDelay = 2.2;
+      e.comp -= 12 * st.brk; e.compDelay = 2.2;
       floatText(x, y - 40, 'Blocked', '#e9d9b8', 22);
       const other = p.line === 'high' ? 'low' : 'high', key = p.line === 'high' ? 'K' : 'J';
       hint('blocked', `Blocked. His guard is ${p.line.toUpperCase()}. Cut ${other} instead: {${key}}.`);
@@ -107,7 +112,7 @@ export const Duel = (() => {
     }
     // heavy blows never flinch; with ai.trade, neither does a light blow once it has glinted
     const armored = e.state === 'windup' && e.atk && (e.atk.heavy || (e.ai.trade && e.glinted));
-    damage(e, 11, x, y); e.comp -= 5; e.compDelay = 2.2; e.chain++; e.chainT = 1.4;
+    damage(e, 11 * st.dmg, x, y); e.comp -= 5 * st.brk; e.compDelay = 2.2; e.chain++; e.chainT = 1.4;
     if (e.hp <= 0) return;
     if (!armored) { setState(e, 'hurt'); e.combo = 0; }
     else floatText(e.x, GROUND - 230, 'He does not flinch!', '#ff8a6a', 24);
@@ -126,16 +131,17 @@ export const Duel = (() => {
     if (!heavy && canGuard && parryTimed(p, e)) {
       sfx('parry'); sparks(x, y, 26, '#ffe7a0', 520); slowmo(0.3); shake = Math.max(shake, 10);
       setState(p, 'block'); stats.parries++;
-      setState(e, 'parried'); e.combo = 0; e.comp -= 30; e.compDelay = 2.6;
+      setState(e, 'parried'); e.combo = 0; e.comp -= 30 * st.brk; e.compDelay = 2.6;
       floatText(x, y - 50, 'Parry!', '#ffd76a', 40);
+      if (st.mend && p.hp < p.maxHp) { p.hp = Math.min(p.maxHp, p.hp + st.mend); floatText(p.x, GROUND - 240, `+${st.mend}`, '#9ad07a', 26); }
       hint('parried', 'Perfect parry! He is off balance. Strike back now.');
       if (e.comp <= 0) breakGuard(e);
       return;
     }
     if (!heavy && p.state === 'block') {
       sfx(e.look.wood ? 'wood' : 'block'); sparks(x, y, 8, '#ffd76a', 260);
-      p.hp = Math.max(0, p.hp - Math.ceil(ai.dmg * 0.15)); p.vx = -p.facing * 160;
-      if (!DUELS[duelIdx].spar) hint('blockonly', 'Blocking holds him off. A well-timed tap of {L} parries and opens him up.');
+      p.hp = Math.max(0, p.hp - Math.ceil(ai.dmg * 0.15 * (1 - st.guard))); p.vx = -p.facing * 160;
+      if (!curD.spar) hint('blockonly', 'Blocking holds him off. A well-timed tap of {L} parries and opens him up.');
       if (p.hp <= 0) playerDown(p);
       return;
     }
@@ -143,7 +149,7 @@ export const Duel = (() => {
     hurtPlayer(p, heavy ? ai.heavyDmg : ai.dmg, heavy, x, y);
   }
   function hurtPlayer(p, n, heavy, x, y) {
-    p.hp = Math.max(0, p.hp - n); stats.hitsTaken++; redFlash = 0.35; shake = Math.max(shake, heavy ? 14 : 8);
+    p.hp = Math.max(0, p.hp - Math.round(n * (1 - st.guard))); stats.hitsTaken++; redFlash = 0.35; shake = Math.max(shake, heavy ? 14 : 8);
     sfx('hit'); sparks(x, y, 10, '#ffb0a0', 280); slash(x, y, 0.4);
     p.buffer = null;
     if (p.hp <= 0) { playerDown(p); return; }
@@ -173,7 +179,7 @@ export const Duel = (() => {
     if (free && p.buffer) {
       const b = p.buffer; p.buffer = null;
       if (b.dodge) {
-        if (p.dodgeCd <= 0) { const dir = ((down['d'] || down['arrowright']) ? 1 : 0) - ((down['a'] || down['arrowleft']) ? 1 : 0) || -p.facing; setState(p, 'dodge'); p.invuln = 0.24; p.dodgeCd = 0.55; p.vx = dir * (dir === p.facing ? 980 : 620); /* a roll toward him carries you past */ sfx('dodge'); dust(p.x, 5); }
+        if (p.dodgeCd <= 0) { const dir = ((down['d'] || down['arrowright']) ? 1 : 0) - ((down['a'] || down['arrowleft']) ? 1 : 0) || -p.facing; setState(p, 'dodge'); p.invuln = 0.24 + st.dodge; p.dodgeCd = 0.55 / st.speed; p.vx = dir * (dir === p.facing ? 980 : 620); /* a roll toward him carries you past */ sfx('dodge'); dust(p.x, 5); }
       } else { p.line = b.line; setState(p, 'windup'); }
     }
     p.walking = false;
@@ -183,12 +189,12 @@ export const Duel = (() => {
         else {
           if (p.state === 'block') setState(p, 'idle');
           const dir = (right ? 1 : 0) - (left ? 1 : 0);
-          p.vx = dir * 230; p.walking = dir !== 0;
+          p.vx = dir * 230 * st.speed; p.walking = dir !== 0;
         }
         break;
-      case 'windup': p.vx = 0; if (p.t >= 0.11) { setState(p, 'strike'); p.vx = p.facing * 280; sfx('swish'); resolvePlayerHit(p, e); } break;
-      case 'strike': p.vx *= Math.pow(0.001, dt); if (p.t >= 0.12) setState(p, 'recover'); break;
-      case 'recover': p.vx = 0; if (p.t >= 0.2) setState(p, 'idle'); break;
+      case 'windup': p.vx = 0; if (p.t >= 0.11 / st.speed) { setState(p, 'strike'); p.vx = p.facing * 280; sfx('swish'); resolvePlayerHit(p, e); } break;
+      case 'strike': p.vx *= Math.pow(0.001, dt); if (p.t >= 0.12 / st.speed) setState(p, 'recover'); break;
+      case 'recover': p.vx = 0; if (p.t >= 0.2 / st.speed) setState(p, 'idle'); break;
       case 'dodge': p.vx *= Math.pow(0.02, dt); if (p.t >= 0.3) setState(p, 'idle'); break;
       case 'hurt': p.vx *= Math.pow(0.01, dt); if (p.t >= 0.32) setState(p, 'idle'); break;
       case 'stagger': p.vx *= Math.pow(0.01, dt); if (p.t >= 0.7) setState(p, 'idle'); break;
@@ -225,7 +231,7 @@ export const Duel = (() => {
         if (!e.glinted && e.t >= e.atk.wind - lead) {
           e.glinted = true; e.glintAt = now; e.glint = { t: 0, heavy: e.atk.heavy };
           if (e.atk.heavy) { sfx('warn'); hint('red', 'Red glint: this blow cannot be blocked. Dodge back with {Space}!'); }
-          else { sfx('glint'); if (!DUELS[duelIdx].spar) hint('gold', 'Gold glint: tap {L} just as the blow lands to parry.'); else hint('goldspar', 'He is about to strike. Hold {L} to block, or tap it on the gold glint to parry.'); }
+          else { sfx('glint'); if (!curD.spar) hint('gold', 'Gold glint: tap {L} just as the blow lands to parry.'); else hint('goldspar', 'He is about to strike. Hold {L} to block, or tap it on the gold glint to parry.'); }
         }
         if (e.t >= e.atk.wind) { setState(e, 'strike'); e.vx = e.facing * 320; sfx('swish'); }
         break;
@@ -265,8 +271,8 @@ export const Duel = (() => {
     animate(p, dt); animate(e, dt);
     if (e.state === 'kneel' && e.t > 1.4 && !endInfo) { endInfo = { result: 'win', choice: null, line: '' }; scene = 'end'; sceneT = 0; }
     if (p.state === 'down' && p.t > 1.6 && !endInfo) { endInfo = { result: 'lose' }; scene = 'end'; sceneT = 0; }
-    if (sceneT > 0.6) hint('lesson' + duelIdx, DUELS[duelIdx].lesson, 5);
-    if (DUELS[duelIdx].spar && sceneT > 9) hint('blockhelp', 'Hold {L} to block his cuts. Watch his sword to see which line he guards.');
+    if (sceneT > 0.6 && curD.lesson) hint('lesson' + (curD.key || duelIdx), curD.lesson, 5);
+    if (curD.spar && sceneT > 9) hint('blockhelp', 'Hold {L} to block his cuts. Watch his sword to see which line he guards.');
   }
   function updateAmbient(dt) {
     updateLeaves(leaves, theme.wind, dt, sceneT);
@@ -288,7 +294,7 @@ export const Duel = (() => {
     if (slowT > 0) slowT -= realDt;
     const dt = realDt * (slowT > 0 ? 0.22 : 1);
     shake = Math.max(0, shake - realDt * 40); redFlash = Math.max(0, redFlash - realDt);
-    const D = DUELS[duelIdx];
+    const D = curD;
     if (scene === 'intro') {
       animate(player, realDt); animate(foe, realDt);
       if (sceneT > 2.4 || hit['enter']) { scene = 'fight'; sceneT = 0; }
@@ -395,18 +401,18 @@ export const Duel = (() => {
     if (redFlash > 0) { ctx.fillStyle = `rgba(160,20,10,${redFlash * 0.5})`; ctx.fillRect(0, 0, W, H); }
   }
   function drawIntro() {
-    const D = DUELS[duelIdx], k = sceneT;
+    const D = curD, k = sceneT;
     const a = k < 0.3 ? k / 0.3 : k > 2.0 ? Math.max(0, 1 - (k - 2.0) / 0.4) : 1;
     ctx.globalAlpha = a;
     ctx.fillStyle = 'rgba(12,7,4,0.55)'; ctx.fillRect(0, 250, W, 200);
-    text(`Duel ${D.num}`, W / 2, 290, 26, '#d9a441', 'center', true);
+    text(D.num ? `Duel ${D.num}` : D.kicker || "", W / 2, 290, 26, '#d9a441', 'center', true);
     text(D.title, W / 2, 340, 52, '#f6e2b0', 'center', true, '600');
     text(`${D.where}  ·  ${hero.name} against ${D.foe.name}`, W / 2, 395, 21, '#ecd9b6', 'center', true);
     ctx.globalAlpha = 1;
   }
   function drawEnd() {
     ctx.fillStyle = `rgba(12,7,4,${Math.min(0.6, sceneT)})`; ctx.fillRect(0, 0, W, H);
-    const D = DUELS[duelIdx];
+    const D = curD;
     const statLine = y => text(`Perfect parries: ${stats.parries}     Hits taken: ${stats.hitsTaken}     Time: ${stats.time.toFixed(1)} s`, W / 2, y, 20, '#e8d8b8', 'center', true);
     if (endInfo.result === 'lose') {
       text(`${hero.name} falls to one knee`, W / 2, 250, 50, '#f6e2b0', 'center', true, '600');

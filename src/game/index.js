@@ -9,6 +9,9 @@ import * as world from './engine/world.js';
 import * as ui from './engine/ui.js';
 import * as script from './engine/script.js';
 import * as mini from './engine/mini.js';
+import * as field from './engine/field.js';
+import * as kit from './engine/kit.js';
+import * as lang from './engine/lang.js';
 import './chapters/chapter2/art.js';
 import './chapters/chapter3/art.js';
 import './chapters/chapter4/art.js';
@@ -31,7 +34,7 @@ export const { startGame, stopGame } = main;
    the way it was before the engine became modules, so the scripts in tools/ keep working. The getters read the
    modules live, so REGIONS, DUELS and CHAPTER follow Chapters.load. */
 if (import.meta.env.DEV) {
-  for (const mod of [core, paint, fighter, duel, world, ui, script, mini, main]) {
+  for (const mod of [core, paint, fighter, duel, world, ui, script, mini, field, kit, lang, main]) {
     for (const name of Object.keys(mod)) {
       if (name in window) continue;
       Object.defineProperty(window, name, { get: () => mod[name], configurable: true });

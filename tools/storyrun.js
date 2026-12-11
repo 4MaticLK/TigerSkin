@@ -14,7 +14,7 @@ const StoryRun = (() => {
   Story.hasSave = () => false;
   const realStart = Duel.start;
   let pendingDuel = null;
-  Duel.start = (i, o) => { log.push(`[duel ${i}: ${DUELS[i].foe.name}]`); if (Fade.target >= 0.5) errors.push(`duel ${i} starts under a black screen`); pendingDuel = o; };
+  Duel.start = (i, o) => { log.push(`[duel ${typeof i === 'object' ? 'field' : i}: ${(typeof i === 'object' ? i : DUELS[i]).foe.name}]`); if (Fade.target >= 0.5) errors.push(`duel ${i} starts under a black screen`); pendingDuel = o; };
   const origOpen = Dialog.open.bind(Dialog);
   Dialog.open = (who, str, choices) => { log.push((who ? who + ': ' : '') + str + (choices ? '\n    ' + choices.map((c, i) => `${i + 1}) ${c}`).join('\n    ') : '')); origOpen(who, str, choices); };
   const cardOpen = Card.open.bind(Card);
