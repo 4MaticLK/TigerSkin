@@ -1,3 +1,21 @@
-html, body, #root { margin: 0; height: 100%; background: #0f0a08; overflow: hidden; }
-.stage, .game-holder { height: 100%; display: flex; align-items: center; justify-content: center; }
-.game-canvas { display: block; width: min(100vw, calc(100vh * 16 / 9)); height: auto; outline: none; }
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: #0f0a08;
+  overflow: hidden;
+}
+.stage,
+.game-holder {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.game-canvas {
+  display: block;
+  width: min(100vw, calc(100vh * 16 / 9));
+  height: auto;
+  outline: none;
+}

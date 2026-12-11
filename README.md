@@ -1,19 +1,19 @@
 # Tiger's Skin
 
-A story game after Shota Rustaveli's 12th-century Georgian poem *The Knight in the Panther's Skin* (ვეფხისტყაოსანი), told in seven chapters, from King Rostevan's hunt to the three weddings.
+A story game after Shota Rustaveli's 12th-century Georgian poem _The Knight in the Panther's Skin_ (ვეფხისტყაოსანი), told in seven chapters, from King Rostevan's hunt to the three weddings.
 
 **Play it in your browser:** https://4maticlk.github.io/TigerSkin/
 
 ## Controls
 
-| | |
-|---|---|
-| Ride / walk | WASD or arrow keys; hold Shift to gallop |
-| Talk / interact | E |
-| Next line / page | Enter |
-| Oath ledger | Q |
-| Pause and help | Esc (M music, R restart the chapter) |
-| Duels | A / D move · J high cut · K low cut · L parry (tap) or block (hold) · Space dodge |
+|                  |                                                                                   |
+| ---------------- | --------------------------------------------------------------------------------- |
+| Ride / walk      | WASD or arrow keys; hold Shift to gallop                                          |
+| Talk / interact  | E                                                                                 |
+| Next line / page | Enter                                                                             |
+| Oath ledger      | Q                                                                                 |
+| Pause and help   | Esc (M music, R restart the chapter)                                              |
+| Duels            | A / D move · J high cut · K low cut · L parry (tap) or block (hold) · Space dodge |
 
 The game saves by itself in your browser; press Continue on the title screen to pick up where you left off.
 
@@ -26,11 +26,15 @@ npm install
 npm run dev       # play at http://localhost:8765, reloads as you edit
 npm run build     # the finished site goes in dist/
 npm run preview   # serve dist/ to check the build
+npm run format    # format every file (Prettier)
+npm run lint      # check for mistakes and style (ESLint)
 ```
 
 Every push to `main` builds the game and publishes it to GitHub Pages (`.github/workflows/deploy.yml`).
 
 ## How it's put together
+
+New to the code? Start with [docs/code-guide.md](docs/code-guide.md): where to begin reading, how a frame runs, how a chapter and its scenes are written, and the few short names used everywhere.
 
 ```
 index.html                 the page React mounts into
@@ -44,6 +48,8 @@ src/game/chapters/chapterN/story.js   each chapter's regions, duels and scenes
 src/game/chapters/chapterN/art.js     each chapter's characters, backdrops and music
 public/                    copied as is: the duel prototype, and old chapter addresses that now redirect
 tools/                     test scripts used while building the game (see below)
+docs/code-guide.md         a map of the code for new readers
+CLAUDE.md                  the style rules the code follows
 ```
 
 The game itself draws everything in code on one `<canvas>`: there are no image or sound files. React owns the page and the canvas's life: `GameCanvas` mounts the canvas and starts the loop, and stops it when it unmounts.

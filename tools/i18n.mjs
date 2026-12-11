@@ -20,16 +20,26 @@ const KA = path.join(SRC, 'lang/ka');
 
 export function hash(s) {
   let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
   return h.toString(16).padStart(8, '0');
 }
 
 // what reads like words a player sees, not a flag, a colour or a key code
-const CODE = /^(#|rgba?\(|hsla?\(|\.\/|\.\.\/)|px\b|^(Key|Digit|Arrow)[A-Z0-9]|^(source-over|lighter|multiply|screen|destination-\w+)$|^[\w-]+:[\w/.-]+$/;
+const CODE =
+  /^(#|rgba?\(|hsla?\(|\.\/|\.\.\/)|px\b|^(Key|Digit|Arrow)[A-Z0-9]|^(source-over|lighter|multiply|screen|destination-\w+)$|^[\w-]+:[\w/.-]+$/;
 export function prose(s) {
   if (!/[A-Za-z]/.test(s) || CODE.test(s)) return false;
-  if (/^(Georgia|Times New Roman|Sylfaen|serif|sans-serif|monospace|Escape|Enter|Shift|Space|Tab|Backspace)$/.test(s)) return false;
-  return /\s/.test(s.trim()) || /^["“']?[A-Z][a-z']/.test(s) || /^[A-Z]{1,4}$/.test(s) && false;
+  if (
+    /^(Georgia|Times New Roman|Sylfaen|serif|sans-serif|monospace|Escape|Enter|Shift|Space|Tab|Backspace)$/.test(
+      s,
+    )
+  ) {
+    return false;
+  }
+  return /\s/.test(s.trim()) || /^["“']?[A-Z][a-z']/.test(s) || (/^[A-Z]{1,4}$/.test(s) && false);
 }
 
 export function groupOf(file) {
@@ -50,35 +60,70 @@ function walk(node, fn, parent, key) {
 
 export function sourceFiles() {
   const out = [];
-  const go = d => { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) { if (f !== 'lang') go(p); } else if (f.endsWith('.js') && f !== 'lang.js') out.push(p); } };
+  const go = d => {
+    for (const f of fs.readdirSync(d)) {
+      const p = path.join(d, f);
+      if (fs.statSync(p).isDirectory()) {
+        if (f !== 'lang') go(p);
+      } else if (f.endsWith('.js') && f !== 'lang.js') {
+        out.push(p);
+      }
+    }
+  };
   go(SRC);
   return out.sort();
 }
 
 /* Every prose string, once, with the group (file) it first appears in; templates and joins separately. */
 export function extract() {
-  const strings = new Map(), dyn = [];
+  const strings = new Map();
+  const dyn = [];
   for (const file of sourceFiles()) {
-    const src = fs.readFileSync(file, 'utf8'), group = groupOf(file), rel = path.relative(ROOT, file).replace(/\\/g, '/');
+    const src = fs.readFileSync(file, 'utf8');
+    const group = groupOf(file);
+    const rel = path.relative(ROOT, file).replace(/\\/g, '/');
     const lineOf = pos => src.slice(0, pos).split('\n').length;
     let ast;
-    try { ast = parseAst(src); } catch (e) { console.error('cannot parse', rel, e.message); continue; }
+    try {
+      ast = parseAst(src);
+    } catch (e) {
+      console.error('cannot parse', rel, e.message);
+      continue;
+    }
     walk(ast, (n, parent, key) => {
       if (parent && parent.type === 'ImportDeclaration') return;
-      if (parent && (parent.type === 'Property') && key === 'key') return;
+      if (parent && parent.type === 'Property' && key === 'key') return;
       let s = null;
-      if (n.type === 'Literal' && typeof n.value === 'string') s = n.value;
-      else if (n.type === 'TemplateLiteral' && !n.expressions.length) s = n.quasis[0].value.cooked;
-      else if (n.type === 'TemplateLiteral') {
-        const pat = n.quasis.map((q, i) => q.value.cooked + (i < n.expressions.length ? `{${i}}` : '')).join('');
-        if (prose(pat.replace(/\{\d\}/g, ' x '))) dyn.push({ kind: 'template', rel, line: lineOf(n.start), pat, code: src.slice(n.start, n.end) });
+      if (n.type === 'Literal' && typeof n.value === 'string') {
+        s = n.value;
+      } else if (n.type === 'TemplateLiteral' && !n.expressions.length) {
+        s = n.quasis[0].value.cooked;
+      } else if (n.type === 'TemplateLiteral') {
+        const pat = n.quasis
+          .map((q, i) => q.value.cooked + (i < n.expressions.length ? `{${i}}` : ''))
+          .join('');
+        if (prose(pat.replace(/\{\d\}/g, ' x '))) {
+          dyn.push({
+            kind: 'template',
+            rel,
+            line: lineOf(n.start),
+            pat,
+            code: src.slice(n.start, n.end),
+          });
+        }
         return;
       }
       if (n.type === 'BinaryExpression' && n.operator === '+') {
-        const lit = [n.left, n.right].some(c => c.type === 'Literal' && typeof c.value === 'string' && prose(c.value));
-        if (lit && !(parent && parent.type === 'BinaryExpression' && parent.operator === '+')) dyn.push({ kind: 'join', rel, line: lineOf(n.start), code: src.slice(n.start, n.end) });
+        const lit = [n.left, n.right].some(
+          c => c.type === 'Literal' && typeof c.value === 'string' && prose(c.value),
+        );
+        if (lit && !(parent && parent.type === 'BinaryExpression' && parent.operator === '+')) {
+          dyn.push({ kind: 'join', rel, line: lineOf(n.start), code: src.slice(n.start, n.end) });
+        }
       }
-      if (s != null && prose(s) && !strings.has(s)) strings.set(s, { group, rel, line: lineOf(n.start) });
+      if (s != null && prose(s) && !strings.has(s)) {
+        strings.set(s, { group, rel, line: lineOf(n.start) });
+      }
     });
   }
   return { strings, dyn };
@@ -89,14 +134,20 @@ export function readTables() {
   if (!fs.existsSync(KA)) return tables;
   for (const f of fs.readdirSync(KA)) {
     if (!f.endsWith('.txt')) continue;
-    const g = f.slice(0, -4), rows = new Map();
-    fs.readFileSync(path.join(KA, f), 'utf8').split(/\r?\n/).forEach((ln, i) => {
-      if (!ln.trim() || ln.startsWith('#')) return;
-      const m = ln.match(/^([0-9a-f]{8}) (.*)$/);
-      if (!m) { console.error(`${f}:${i + 1}: not "hash text": ${ln.slice(0, 60)}`); return; }
-      if (rows.has(m[1])) console.error(`${f}:${i + 1}: ${m[1]} given twice`);
-      rows.set(m[1], m[2].replace(/\\n/g, '\n'));
-    });
+    const g = f.slice(0, -4);
+    const rows = new Map();
+    fs.readFileSync(path.join(KA, f), 'utf8')
+      .split(/\r?\n/)
+      .forEach((ln, i) => {
+        if (!ln.trim() || ln.startsWith('#')) return;
+        const m = ln.match(/^([0-9a-f]{8}) (.*)$/);
+        if (!m) {
+          console.error(`${f}:${i + 1}: not "hash text": ${ln.slice(0, 60)}`);
+          return;
+        }
+        if (rows.has(m[1])) console.error(`${f}:${i + 1}: ${m[1]} given twice`);
+        rows.set(m[1], m[2].replace(/\\n/g, '\n'));
+      });
     tables[g] = rows;
   }
   return tables;
@@ -111,20 +162,36 @@ function main() {
   const byHash = new Map();
   for (const [s, info] of strings) {
     const h = hash(s);
-    if (byHash.has(h) && byHash.get(h) !== s) console.error('hash collision:', JSON.stringify(s), JSON.stringify(byHash.get(h)));
+    if (byHash.has(h) && byHash.get(h) !== s) {
+      console.error('hash collision:', JSON.stringify(s), JSON.stringify(byHash.get(h)));
+    }
     byHash.set(h, s);
   }
   if (cmd === 'todo') {
-    let last = null, n = 0;
+    let last = null;
+    let n = 0;
     for (const [s, info] of strings) {
       if (arg && info.group !== arg) continue;
       if (all.has(hash(s))) continue;
-      if (info.rel !== last) { console.log(`\n## ${info.rel}`); last = info.rel; }
-      console.log(`${hash(s)}\t${s.replace(/\n/g, '\\n')}`); n++;
+      if (info.rel !== last) {
+        console.log(`\n## ${info.rel}`);
+        last = info.rel;
+      }
+      console.log(`${hash(s)}\t${s.replace(/\n/g, '\\n')}`);
+      n++;
     }
     console.error(`\n${n} to translate${arg ? ' in ' + arg : ''}`);
   } else if (cmd === 'dyn') {
-    for (const d of dyn) if (!arg || groupOf(d.rel) === arg) console.log(`${d.rel}:${d.line}  [${d.kind}]  ${d.kind === 'template' ? d.pat : d.code}`.replace(/\n/g, ' '));
+    for (const d of dyn) {
+      if (!arg || groupOf(d.rel) === arg) {
+        console.log(
+          `${d.rel}:${d.line}  [${d.kind}]  ${d.kind === 'template' ? d.pat : d.code}`.replace(
+            /\n/g,
+            ' ',
+          ),
+        );
+      }
+    }
   } else if (cmd === 'pairs') {
     for (const [s, info] of strings) {
       if (arg && info.group !== arg) continue;
@@ -141,11 +208,23 @@ function main() {
       if (t == null) continue;
       g.done++;
       const keys = x => (x.match(/\{[^}]+\}/g) || []).sort().join(' ');
-      if (keys(s) !== keys(t)) { console.log(`{keys} differ: ${hash(s)}  ${s.slice(0, 70)}  |  ${t.slice(0, 70)}`); bad++; }
-      if ((s.match(/\n/g) || []).length !== (t.match(/\n/g) || []).length) { console.log(`line breaks differ: ${hash(s)}  ${s.slice(0, 70)}`); bad++; }
+      if (keys(s) !== keys(t)) {
+        console.log(`{keys} differ: ${hash(s)}  ${s.slice(0, 70)}  |  ${t.slice(0, 70)}`);
+        bad++;
+      }
+      if ((s.match(/\n/g) || []).length !== (t.match(/\n/g) || []).length) {
+        console.log(`line breaks differ: ${hash(s)}  ${s.slice(0, 70)}`);
+        bad++;
+      }
     }
-    for (const [g, rows] of Object.entries(tables)) for (const h of rows.keys()) if (!byHash.has(h)) console.log(`unused: ${g}.txt ${h}  ${rows.get(h).slice(0, 60)}`);
-    for (const [g, c] of Object.entries(groups).sort()) console.log(`${g.padEnd(4)} ${String(c.done).padStart(5)} / ${c.total}`);
+    for (const [g, rows] of Object.entries(tables)) {
+      for (const h of rows.keys()) {
+        if (!byHash.has(h)) console.log(`unused: ${g}.txt ${h}  ${rows.get(h).slice(0, 60)}`);
+      }
+    }
+    for (const [g, c] of Object.entries(groups).sort()) {
+      console.log(`${g.padEnd(4)} ${String(c.done).padStart(5)} / ${c.total}`);
+    }
     console.log(bad ? `${bad} lines to look at` : 'keys and line breaks match');
   }
 }

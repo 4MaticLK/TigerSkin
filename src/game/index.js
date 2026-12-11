@@ -27,7 +27,7 @@ import './chapters/chapter6/story.js';
 import './chapters/chapter7/story.js';
 import * as main from './engine/main.js';
 
-export const { cv: canvas } = core;
+export const { canvas } = core;
 export const { startGame, stopGame } = main;
 
 /* In development, every engine name is also readable from the console as a global (Story, World, DUELS, update...),
