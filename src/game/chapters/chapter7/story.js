@@ -422,18 +422,7 @@ Chapters.define(7, () => {
       if (!n || !n.visible) return;
       const lead = i === 0 ? player : World.npc(ids[i - 1]) || player;
       const gap = i === 0 ? gap0 : 52;
-      const dist = Math.hypot(lead.x - n.x, lead.y - n.y);
-      if (dist > gap) {
-        World.moveToward(
-          n,
-          lead.x - Math.cos(lead.ang) * gap * 0.7,
-          lead.y - Math.sin(lead.ang) * gap * 0.7,
-          Math.min(380, dist * 2.4),
-          dt,
-        );
-      } else {
-        n.moving = false;
-      }
+      World.follow(n, i, lead, gap, 380, dt);
     });
   }
   function ledgerPages(L, head) {

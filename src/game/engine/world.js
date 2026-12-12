@@ -21,8 +21,11 @@ import { LOOK, shade } from './fighter.js';
 import { drawFire, drawLeaves, finishFrame, makeLeaves, updateLeaves } from './paint.js';
 import { CHAPTER, REGIONS } from './script.js';
 import { tr } from './lang.js';
-/* The top-down world: painted maps built from a region spec, riding, collisions, NPCs, deer, camera,
-   and the guiding star that points to the current objective. */
+import { toPixels } from '../view3d/measure.js';
+import { View3D } from '../view3d/view3d.js';
+/* The world between scenes: painted top-down maps built from a region spec, riding, collisions, NPCs, deer, camera,
+   and the guiding star that points to the current objective. A region with an entry in
+   REGION_VIEWS is ridden and drawn in 3D instead (src/game/view3d); its people, collisions and scenes still live here. */
 
 export function segDist(px, py, ax, ay, bx, by) {
   const dx = bx - ax;
@@ -722,7 +725,7 @@ export function buildRegion(spec) {
     paintTree(layer, canopyLayer, t.x, t.y, t.r, palette, random);
     obstacles.push({ x: t.x, y: t.y, r: 12 });
   }
-  return { spec, ground, canopy, obstacles, rects, fires, lights, w, h };
+  return { spec, ground, canopy, obstacles, trees, rects, fires, lights, w, h };
 }
 
 /* ---------- top-down figures ----------
@@ -1262,6 +1265,14 @@ export function drawDeer(deer) {
 }
 
 /* ---------- the world ---------- */
+// the shortest way to turn from one angle to another, in radians
+function shortestTurn(from, to) {
+  let turn = to - from;
+  while (turn > Math.PI) turn -= TAU;
+  while (turn < -Math.PI) turn += TAU;
+  return turn;
+}
+
 export const World = {
   regions: {},
   region: null,
@@ -1283,6 +1294,7 @@ export const World = {
   cam: { x: 0, y: 0 },
   focus: null,
   t: 0,
+  watchT: 0, // the guards' own clock, in seconds (see updateGuards)
   leaves: [],
   hoofT: 0,
   near: null,
@@ -1319,6 +1331,7 @@ export const World = {
       });
     }
     this.leaves = makeLeaves(spec.pal.leafN || 24);
+    View3D.open(id, this.region);
     this.snapCam();
     Music.set(spec.pal.mood);
   },
@@ -1344,6 +1357,7 @@ export const World = {
     const t = this.camTarget();
     this.cam.x = t.x;
     this.cam.y = t.y;
+    if (View3D.isOn) View3D.stage.snapCamera(this.player);
   },
   camTarget() {
     const followed = this.focus || this.player;
@@ -1390,6 +1404,22 @@ export const World = {
     }
     return false;
   },
+  // is a house, tent or cliff within r of a map point? These are what the 3D camera has to keep out of; people,
+  // water, pools, tree trunks and small things are not in its way.
+  isSolid(x, y, r) {
+    const region = this.region;
+    for (const obstacle of region.obstacles) {
+      if (obstacle.r < 30) continue; // as for a guard's sight, in rayLen
+      if (Math.hypot(x - obstacle.x, y - obstacle.y) < obstacle.r + r) return true;
+    }
+    for (const rect of region.spec.props || []) {
+      if (rect.type !== 'building') continue;
+      if (x > rect.x - r && x < rect.x + rect.w + r && y > rect.y - r && y < rect.y + rect.h + r) {
+        return true;
+      }
+    }
+    return (region.spec.cliffs || []).some(cliff => polyDist(x, y, cliff.pts) < cliff.w / 2 + r);
+  },
   moveToward(entity, x, y, speed, dt) {
     const dx = x - entity.x;
     const dy = y - entity.y;
@@ -1400,17 +1430,61 @@ export const World = {
       entity.moving = false;
       return true;
     }
-    const step = Math.min(dist, speed * dt);
+    const pace = View3D.isOn ? View3D.stage.paceOf(entity, speed, dist, this.t, dt) : speed;
+    const step = Math.min(dist, pace * dt);
     entity.x += (dx / dist) * step;
     entity.y += (dy / dist) * step;
     const angle = Math.atan2(dy, dx);
     let da = angle - entity.ang;
     while (da > Math.PI) da -= TAU;
     while (da < -Math.PI) da += TAU;
-    entity.ang += da * Math.min(1, dt * 10);
+    const turnRate = View3D.isOn && entity.mounted ? 4 : 10; // a horse seen close up needs room to turn
+    entity.ang += da * Math.min(1, dt * turnRate);
     entity.moving = true;
     entity.gait += dt * speed * (entity.mounted ? 0.06 : 0.09);
     return false;
+  },
+  /* Keep someone of the hero's company with him: `lead` is the person just before him in the line, `gap` how far
+     behind that person he keeps, `top` his top speed. On the top-down map the company rides in a line; in 3D it would
+     ride into the camera, so there they go beside the hero, the `place`-th to his right or left. */
+  follow(npc, place, lead, gap, top, dt) {
+    if (View3D.isOn) {
+      this.followBeside(npc, place, top, dt);
+      return;
+    }
+    const dist = Math.hypot(lead.x - npc.x, lead.y - npc.y);
+    if (dist <= gap) {
+      npc.moving = false;
+      return;
+    }
+    const x = lead.x - Math.cos(lead.ang) * gap * 0.7;
+    const y = lead.y - Math.sin(lead.ang) * gap * 0.7;
+    this.moveToward(npc, x, y, Math.min(top, dist * 2.4), dt);
+  },
+  followBeside(npc, place, top, dt) {
+    const player = this.player;
+    const forwardX = Math.cos(player.ang);
+    const forwardY = Math.sin(player.ang);
+    const side = place % 2 ? -1 : 1;
+    const row = Math.floor(place / 2);
+    const room = npc.mounted ? 1 : 0.6; // people on foot keep closer together than riders
+    const aside = side * (30 + row * 8) * room;
+    const behind = (6 + row * 34) * room;
+    const x = player.x - forwardX * behind - forwardY * aside;
+    const y = player.y - forwardY * behind + forwardX * aside;
+    const dist = Math.hypot(x - npc.x, y - npc.y);
+    const pace = Math.hypot(player.vx, player.vy);
+    if (pace < 15) {
+      // the hero stands: come up to the place beside him, and stand too
+      if (dist > 22) this.moveToward(npc, x, y, Math.min(top, 40 + dist * 2), dt);
+      else npc.moving = false;
+      return;
+    }
+    // the hero goes on: head for a point ahead of the place, and hurry or hang back to come level with it
+    const lag = (x - npc.x) * forwardX + (y - npc.y) * forwardY;
+    const speed = clamp(pace + lag * 1.5, 0, top);
+    if (speed < 5) npc.moving = false;
+    else this.moveToward(npc, x + forwardX * 60, y + forwardY * 60, speed, dt);
   },
   face(entity, tx, ty) {
     entity.ang = Math.atan2(ty - entity.y, tx - entity.x);
@@ -1467,46 +1541,116 @@ export const World = {
     return best;
   },
 
+  // on the top-down map the keys move the hero straight up, down, left and right
+  moveOnMap(dt) {
+    const player = this.player;
+    let ix = 0;
+    let iy = 0;
+    if (down['a'] || down['arrowleft']) ix -= 1;
+    if (down['d'] || down['arrowright']) ix += 1;
+    if (down['w'] || down['arrowup']) iy -= 1;
+    if (down['s'] || down['arrowdown']) iy += 1;
+    const len = Math.hypot(ix, iy) || 1;
+    ix /= len;
+    iy /= len;
+    const gallop = down['shift'] && player.mounted;
+    const speed = player.mounted ? (gallop ? 340 : 200) : down['shift'] ? 70 : 125;
+    const k = 1 - Math.exp(-dt * 7);
+    player.vx = lerp(player.vx, ix * speed, k);
+    player.vy = lerp(player.vy, iy * speed, k);
+    const r = 18;
+    const nx = player.x + player.vx * dt;
+    if (!this.blocked(nx, player.y, r)) player.x = nx;
+    else player.vx *= 0.3;
+    const ny = player.y + player.vy * dt;
+    if (!this.blocked(player.x, ny, r)) player.y = ny;
+    else player.vy *= 0.3;
+    const curSpeed = Math.hypot(player.vx, player.vy);
+    player.moving = curSpeed > 20;
+    if (player.moving) {
+      const angle = Math.atan2(player.vy, player.vx);
+      let da = angle - player.ang;
+      while (da > Math.PI) da -= TAU;
+      while (da < -Math.PI) da += TAU;
+      player.ang += da * Math.min(1, dt * 9);
+      player.gait += dt * curSpeed * 0.055;
+      this.hoofT -= dt;
+      if (this.hoofT <= 0 && player.mounted) {
+        sfx('hoof');
+        this.hoofT = gallop ? 0.13 : 0.24;
+      }
+    }
+  },
+
+  /* Guards walk their rounds and watch a cone in front of them. Being seen fills a guard's alarm: past a third he
+     stops and turns toward you, and when it is full he raises the cry (World.spotted). Tents block sight, lantern
+     light carries it further, creeping (Shift) shortens it. World.grace pauses all of this.
+
+     `beat` is the time that has passed for the watch. In 3D everyone on foot is slower by one share (pace.js), so the
+     guards' waiting, turning and growing alarm are slowed by it too: crossing a guard's view is then exactly as
+     risky as on the top-down map, only calmer. */
+  updateGuards(dt) {
+    const player = this.player;
+    const beat = dt * View3D.watchPace;
+    this.watchT += beat;
+    const creeping = !!down['shift'];
+    const lit = this.isLit(player.x, player.y);
+    this.grace = Math.max(0, (this.grace || 0) - beat);
+    for (const npc of this.npcs) {
+      if (npc.patrol && npc.visible) this.updateGuard(npc, creeping, lit, beat, dt);
+    }
+  },
+  updateGuard(npc, creeping, lit, beat, dt) {
+    const player = this.player;
+    npc.pi = (npc.pi || 0) % npc.patrol.length;
+    npc.waitT = npc.waitT || 0;
+    npc.alert = npc.alert || 0;
+    const dx = player.x - npc.x;
+    const dy = player.y - npc.y;
+    const dist = Math.hypot(dx, dy);
+    if (npc.alert > 0.35) {
+      npc.moving = false;
+      const turn = shortestTurn(npc.ang, Math.atan2(dy, dx));
+      npc.ang += clamp(turn, -2.4 * beat, 2.4 * beat);
+    } else if (npc.waitT > 0) {
+      npc.waitT -= beat;
+      npc.moving = false;
+      npc.ang += Math.sin(this.watchT * 1.3 + npc.x) * beat * 0.8;
+    } else {
+      const [tx, ty] = npc.patrol[npc.pi];
+      if (this.moveToward(npc, tx, ty, npc.speed || 55, dt)) {
+        npc.pi = (npc.pi + 1) % npc.patrol.length;
+        npc.waitT = npc.wait || 1.2;
+      }
+    }
+    const aside = Math.abs(shortestTurn(npc.ang, Math.atan2(dy, dx)));
+    const range = this.sightRange(npc, creeping, lit);
+    const seen =
+      this.grace <= 0 &&
+      (dist < 38 ||
+        (dist < range && aside < 0.55 && this.sightClear(npc.x, npc.y, player.x, player.y)));
+    if (seen) {
+      npc.alert +=
+        beat * (dist < 38 ? 9 : (1.1 + 2.2 * (1 - dist / range)) * (creeping ? 0.75 : 1));
+    } else {
+      npc.alert = Math.max(0, npc.alert - beat * 0.45);
+    }
+    if (npc.alert >= 1) {
+      npc.alert = 1;
+      this.spotted = npc;
+    }
+  },
+
   update(dt, control) {
     this.t += dt;
     const player = this.player;
+    if (View3D.isOn) {
+      const isBlocked = (x, y, r) => this.blocked(x, y, r);
+      View3D.stage.updateHero(player, down, control, isBlocked, dt);
+    } else if (control) {
+      this.moveOnMap(dt);
+    }
     if (control) {
-      let ix = 0;
-      let iy = 0;
-      if (down['a'] || down['arrowleft']) ix -= 1;
-      if (down['d'] || down['arrowright']) ix += 1;
-      if (down['w'] || down['arrowup']) iy -= 1;
-      if (down['s'] || down['arrowdown']) iy += 1;
-      const len = Math.hypot(ix, iy) || 1;
-      ix /= len;
-      iy /= len;
-      const gallop = down['shift'] && player.mounted;
-      const speed = player.mounted ? (gallop ? 340 : 200) : down['shift'] ? 70 : 125;
-      const k = 1 - Math.exp(-dt * 7);
-      player.vx = lerp(player.vx, ix * speed, k);
-      player.vy = lerp(player.vy, iy * speed, k);
-      const r = 18;
-      const nx = player.x + player.vx * dt;
-      if (!this.blocked(nx, player.y, r)) player.x = nx;
-      else player.vx *= 0.3;
-      const ny = player.y + player.vy * dt;
-      if (!this.blocked(player.x, ny, r)) player.y = ny;
-      else player.vy *= 0.3;
-      const curSpeed = Math.hypot(player.vx, player.vy);
-      player.moving = curSpeed > 20;
-      if (player.moving) {
-        const angle = Math.atan2(player.vy, player.vx);
-        let da = angle - player.ang;
-        while (da > Math.PI) da -= TAU;
-        while (da < -Math.PI) da += TAU;
-        player.ang += da * Math.min(1, dt * 9);
-        player.gait += dt * curSpeed * 0.055;
-        this.hoofT -= dt;
-        if (this.hoofT <= 0 && player.mounted) {
-          sfx('hoof');
-          this.hoofT = gallop ? 0.13 : 0.24;
-        }
-      }
       // what can be interacted with
       this.near = null;
       let best = 90;
@@ -1518,58 +1662,7 @@ export const World = {
           this.near = npc;
         }
       }
-      // guards walk their rounds and watch a cone in front of them. Being seen fills a guard's alarm: past a
-      // third he stops and turns toward you, and when it is full he raises the cry (World.spotted). Tents block
-      // sight, lantern light carries it further, creeping (Shift) shortens it. World.grace pauses all of this.
-      const creeping = !!down['shift'];
-      const lit = this.isLit(player.x, player.y);
-      this.grace = Math.max(0, (this.grace || 0) - dt);
-      for (const npc of this.npcs) {
-        if (!npc.patrol || !npc.visible) continue;
-        npc.pi = (npc.pi || 0) % npc.patrol.length;
-        npc.waitT = npc.waitT || 0;
-        npc.alert = npc.alert || 0;
-        const dx = player.x - npc.x;
-        const dy = player.y - npc.y;
-        const dist = Math.hypot(dx, dy);
-        if (npc.alert > 0.35) {
-          npc.moving = false;
-          let dd = Math.atan2(dy, dx) - npc.ang;
-          while (dd > Math.PI) dd -= TAU;
-          while (dd < -Math.PI) dd += TAU;
-          npc.ang += clamp(dd, -2.4 * dt, 2.4 * dt);
-        } else if (npc.waitT > 0) {
-          npc.waitT -= dt;
-          npc.moving = false;
-          npc.ang += Math.sin(this.t * 1.3 + npc.x) * dt * 0.8;
-        } else {
-          const [tx, ty] = npc.patrol[npc.pi];
-          if (this.moveToward(npc, tx, ty, npc.speed || 55, dt)) {
-            npc.pi = (npc.pi + 1) % npc.patrol.length;
-            npc.waitT = npc.wait || 1.2;
-          }
-        }
-        let da = Math.atan2(dy, dx) - npc.ang;
-        while (da > Math.PI) da -= TAU;
-        while (da < -Math.PI) da += TAU;
-        const range = this.sightRange(npc, creeping, lit);
-        const seen =
-          this.grace <= 0 &&
-          (dist < 38 ||
-            (dist < range &&
-              Math.abs(da) < 0.55 &&
-              this.sightClear(npc.x, npc.y, player.x, player.y)));
-        if (seen) {
-          npc.alert +=
-            dt * (dist < 38 ? 9 : (1.1 + 2.2 * (1 - dist / range)) * (creeping ? 0.75 : 1));
-        } else {
-          npc.alert = Math.max(0, npc.alert - dt * 0.45);
-        }
-        if (npc.alert >= 1) {
-          npc.alert = 1;
-          this.spotted = npc;
-        }
-      }
+      this.updateGuards(dt);
     } else {
       player.moving = false;
       player.vx = player.vy = 0;
@@ -1584,8 +1677,9 @@ export const World = {
         d.flee -= dt;
         const angle = Math.atan2(d.y - player.y, d.x - player.x);
         d.ang = angle;
-        const nx = d.x + Math.cos(angle) * 260 * dt;
-        const ny = d.y + Math.sin(angle) * 260 * dt;
+        const step = 260 * View3D.walkScale * dt;
+        const nx = d.x + Math.cos(angle) * step;
+        const ny = d.y + Math.sin(angle) * step;
         if (!this.blocked(nx, ny, 10, d)) {
           d.x = nx;
           d.y = ny;
@@ -1597,6 +1691,12 @@ export const World = {
         d.ang += (Math.random() - 0.5) * 2;
       }
     }
+    if (View3D.isOn) {
+      const isBlocked = (x, y, r) => this.blocked(x, y, r);
+      const isSolid = (x, y, r) => this.isSolid(x, y, r);
+      View3D.stage.update(this, isBlocked, isSolid, dt);
+      return;
+    }
     // camera
     const target = this.camTarget();
     const ease = 1 - Math.exp(-dt * (this.focus ? 2.5 : 6));
@@ -1606,6 +1706,11 @@ export const World = {
   },
 
   render() {
+    if (View3D.isOn) {
+      View3D.stage.render();
+      finishFrame();
+      return;
+    }
     const region = this.region;
     const cx = Math.round(this.cam.x);
     const cy = Math.round(this.cam.y);
@@ -1743,40 +1848,43 @@ export const World = {
     ctx.drawImage(this.dark, 0, 0);
   },
 
+  // where a map point is on the screen; `lift` is how far above it: pixels on the map, metres in 3D
+  toScreen(x, y, lift = { pixels: 0, metres: 0 }) {
+    if (View3D.isOn) return View3D.stage.toScreen(x, y, lift.metres);
+    return { x: x - this.cam.x, y: y - this.cam.y - lift.pixels, isInFront: true };
+  },
+  // a spot on the screen a little way from the hero toward a map point that is out of sight
+  besidePlayer(x, y, distance) {
+    const player = this.player;
+    const angle = Math.atan2(y - player.y, x - player.x);
+    const reach = View3D.isOn ? toPixels(distance.metres) : distance.pixels;
+    const besideX = player.x + Math.cos(angle) * reach;
+    const besideY = player.y + Math.sin(angle) * reach;
+    return this.toScreen(besideX, besideY, { pixels: 0, metres: 1.6 });
+  },
+
   // HUD: objective text, the guiding star, the interaction prompt
   renderHUD(obj, side, showPrompt) {
-    const cx = this.cam.x;
-    const cy = this.cam.y;
     const player = this.player;
-    const px = player.x - cx;
-    const py = player.y - cy;
-    const pointer = (o, color, size, feather) => {
-      if (!o || o.region !== this.key) return;
-      const tx = o.x - cx;
-      const ty = o.y - cy;
+    const pointer = (target, color, size, feather) => {
+      if (!target || target.region !== this.key) return;
       const bob = Math.sin(this.t * 3) * 4;
-      if (tx > 40 && tx < W - 40 && ty > 70 && ty < H - 40) {
-        const gradient = ctx.createRadialGradient(
-          tx,
-          ty - 46 + bob,
-          0,
-          tx,
-          ty - 46 + bob,
-          size * 2.4,
-        );
+      const spot = this.toScreen(target.x, target.y, { pixels: 46, metres: 3.5 });
+      const isOnScreen =
+        spot.isInFront && spot.x > 40 && spot.x < W - 40 && spot.y > 24 && spot.y < H - 86;
+      if (isOnScreen) {
+        const y = spot.y + bob;
+        const gradient = ctx.createRadialGradient(spot.x, y, 0, spot.x, y, size * 2.4);
         gradient.addColorStop(0, color.replace('A', '0.5'));
         gradient.addColorStop(1, color.replace('A', '0'));
         ctx.fillStyle = gradient;
-        ctx.fillRect(tx - size * 3, ty - 46 - size * 3, size * 6, size * 6);
-        if (feather) drawFeather(tx, ty - 46 + bob, size);
-        else star(tx, ty - 46 + bob, size, color.replace('A', '1'), this.t * 0.6);
+        ctx.fillRect(spot.x - size * 3, y - size * 3, size * 6, size * 6);
+        if (feather) drawFeather(spot.x, y, size);
+        else star(spot.x, y, size, color.replace('A', '1'), this.t * 0.6);
       } else {
-        const angle = Math.atan2(ty - py, tx - px);
-        const r = 66;
-        const sx = px + Math.cos(angle) * r;
-        const sy = py + Math.sin(angle) * r;
-        if (feather) drawFeather(sx, sy, size * 0.7);
-        else star(sx, sy, size * 0.75, color.replace('A', '0.95'), this.t * 0.6);
+        const beside = this.besidePlayer(target.x, target.y, { pixels: 66, metres: 3 });
+        if (feather) drawFeather(beside.x, beside.y, size * 0.7);
+        else star(beside.x, beside.y, size * 0.75, color.replace('A', '0.95'), this.t * 0.6);
       }
     };
     Field.renderHUD();
@@ -1807,8 +1915,7 @@ export const World = {
     if (showPrompt && this.near) {
       const n = this.near;
       const label = 'E   ' + tr(n.prompt || `Speak with ${n.name.replace(/^The /, 'the ')}`);
-      const x = n.x - cx;
-      const yy = n.y - cy - 44;
+      const { x, y: yy } = this.toScreen(n.x, n.y, { pixels: 44, metres: n.mounted ? 3.2 : 2.4 });
       ctx.font = font(18, true);
       const w = ctx.measureText(label).width + 30;
       ctx.fillStyle = 'rgba(18,10,6,0.65)';
@@ -1817,9 +1924,14 @@ export const World = {
       ctx.fill();
       text(label, x, yy, 18, '#fbe9c2', 'center', true);
     }
-    const keys = player.mounted
-      ? 'WASD  ride    Shift  gallop    E  interact    I  gear    Q  ledger    Esc  pause'
-      : 'WASD  walk    Shift  creep    E  interact    I  gear    Q  ledger    Esc  pause';
+    let keys = 'WASD  walk    Shift  creep    E  interact    I  gear    Q  ledger    Esc  pause';
+    if (player.mounted) {
+      keys = 'WASD  ride    Shift  gallop    E  interact    I  gear    Q  ledger    Esc  pause';
+    }
+    if (player.mounted && View3D.isOn) {
+      keys =
+        'W  ride on    A D  steer    S  rein in    Shift  gallop    E  interact    I  gear    Q  ledger    Esc  pause';
+    }
     ctx.font = font(15, true);
     const keysWidth = ctx.measureText(tr(keys)).width + 40;
     ctx.fillStyle = 'rgba(18,10,6,0.4)';

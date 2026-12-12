@@ -15,6 +15,8 @@ import { animate, drawFighter, makeFighter } from '../../engine/fighter.js';
 import { drawMiniEnd, drawMiniIntro } from '../../engine/mini.js';
 import { finishFrame } from '../../engine/paint.js';
 import { bg } from '../../engine/ui.js';
+import { LoadingView } from '../../view3d/games/loading.js';
+import { canShow3D } from '../../view3d/theatre.js';
 /* Chapter 5's harbour: the porters' wager on the quay, and the bales of silk that drifted ashore. Both are invented for
    the game, as errands for the harbourmaster of Gulansharo.
 
@@ -141,17 +143,13 @@ export function makeLoading(opts) {
     }
   };
 
+  let view = null; // the 3D view (view3d/games/loading.js), made when the game is first drawn in 3D
   game.render = function () {
-    ctx.drawImage(bg(opts.bg), 0, 0);
-    drawQuay();
-    drawShip();
-    drawFighter(rival);
-    drawFighter(hero);
-    for (const bale of game.flying) {
-      const k = bale.t / THROW_TIME;
-      const x = bale.fromX + (SHIP_X - bale.fromX) * k;
-      const y = GROUND - 120 + (DECK_Y - (GROUND - 120)) * k - Math.sin(k * Math.PI) * 140;
-      drawBale(x, y, 1, k * 3);
+    if (canShow3D()) {
+      if (!view) view = new LoadingView(opts, hero, rival);
+      view.draw(game);
+    } else {
+      drawPaintedQuay();
     }
     finishFrame();
     text(opts.title, 60, 44, 26, '#f6e8cc', 'left', true);
@@ -183,13 +181,29 @@ export function makeLoading(opts) {
     }
   };
 
+  // the whole picture painted flat, for a browser without 3D
+  function drawPaintedQuay() {
+    ctx.drawImage(bg(opts.bg), 0, 0);
+    drawQuay();
+    drawShip();
+    drawFighter(rival);
+    drawFighter(hero);
+    for (const bale of game.flying) {
+      const k = bale.t / THROW_TIME;
+      const x = bale.fromX + (SHIP_X - bale.fromX) * k;
+      const y = GROUND - 120 + (DECK_Y - (GROUND - 120)) * k - Math.sin(k * Math.PI) * 140;
+      drawBale(x, y, 1, k * 3);
+    }
+  }
+
   // the keys for the bale in your hands, over your head: done ones dim, the next one bright
   function drawRow() {
     const size = 56;
     const gap = 12;
     const width = game.row.length * size + (game.row.length - 1) * gap;
-    const left = HERO_X - width / 2 + 30;
-    const top = 230;
+    const head = view ? view.overHerosHead() : { x: HERO_X + 30, y: 230 + size };
+    const left = head.x - width / 2;
+    const top = head.y - size;
     game.row.forEach((key, i) => {
       const x = left + i * (size + gap);
       const done = i < game.at;
@@ -214,8 +228,12 @@ export function makeLoading(opts) {
       );
     });
     if (game.fumble > 0) {
-      text('Fumbled!', HERO_X + 30, top - 24, 24, '#ff9a7a', 'center', true, '600');
+      text('Fumbled!', head.x, top - 24, 24, '#ff9a7a', 'center', true, '600');
     }
+    ctx.fillStyle = 'rgba(18,10,6,0.45)';
+    ctx.beginPath();
+    ctx.roundRect(W / 2 - 290, 663, 580, 34, 10);
+    ctx.fill();
     keyText('Heave: press the keys in order, {W} {A} {S} {D}', W / 2, 680, 16, '#efe2c8');
   }
 

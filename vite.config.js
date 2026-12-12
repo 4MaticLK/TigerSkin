@@ -7,6 +7,6 @@ export default defineConfig({
   base: './',
   // the same port the game has always used locally, so saves in this browser (kept per address) carry over
   server: { port: 8765, strictPort: true },
-  // the game is one bundle, mostly story text; no need to split it
-  build: { chunkSizeWarningLimit: 1000 },
+  // the game is one bundle, mostly story text and three.js; no need to split it
+  build: { chunkSizeWarningLimit: 2200 },
 });

@@ -8,7 +8,8 @@ A story game after Shota Rustaveli's 12th-century Georgian poem _The Knight in t
 
 |                  |                                                                                   |
 | ---------------- | --------------------------------------------------------------------------------- |
-| Ride / walk      | WASD or arrow keys; hold Shift to gallop                                          |
+| Ride             | W ride on, A/D steer, S rein in (hold to back up), hold Shift to gallop           |
+| Walk             | WASD or arrow keys; hold Shift to creep past guards at night                      |
 | Talk / interact  | E                                                                                 |
 | Next line / page | Enter                                                                             |
 | Oath ledger      | Q                                                                                 |
@@ -44,6 +45,7 @@ src/components/GameCanvas.jsx
                            puts the game's canvas on the page and runs the game loop while it is mounted
 src/game/index.js          loads the engine and all seven chapters
 src/game/engine/           the canvas engine: drawing, input, sound, duels, the map, dialogue, story scripting
+src/game/view3d/           everything seen in 3D, drawn with three.js: maps, scenes, fights and mini-games
 src/game/chapters/chapterN/story.js   each chapter's regions, duels and scenes
 src/game/chapters/chapterN/art.js     each chapter's characters, backdrops and music
 public/                    copied as is: the duel prototype, and old chapter addresses that now redirect
@@ -52,7 +54,7 @@ docs/code-guide.md         a map of the code for new readers
 CLAUDE.md                  the style rules the code follows
 ```
 
-The game itself draws everything in code on one `<canvas>`: there are no image or sound files. React owns the page and the canvas's life: `GameCanvas` mounts the canvas and starts the loop, and stops it when it unmounts.
+The game itself draws everything in code on one `<canvas>`: there are no image or sound files. Maps, scenes, fights and mini-games are drawn in 3D with [three.js](https://threejs.org), also from shapes made in code; a browser without WebGL gets the older painted version. React owns the page and the canvas's life: `GameCanvas` mounts the canvas and starts the loop, and stops it when it unmounts.
 
 ### Test tools
 

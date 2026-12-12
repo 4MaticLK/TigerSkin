@@ -23,6 +23,7 @@ import { drawLeaves, finishFrame, makeLeaves, updateLeaves } from './paint.js';
 import { CHAPTER, Chapters, Script, Story } from './script.js';
 import { Card, Dialog, Fade, Overlay, Shairi, Stage, Toast, bg } from './ui.js';
 import { World } from './world.js';
+import { TitleTheatre, canShow3D } from '../view3d/theatre.js';
 import { Lang, tr } from './lang.js';
 /* The title screen, the main loop, and who gets to update and draw each frame. */
 
@@ -32,7 +33,8 @@ export const Game = {
   mode: 'title',
   t: 0,
   sel: 0,
-  demo: null,
+  demo: null, // the fighters who stand on the title screen
+  theatre: null, // the TitleTheatre that shows them in 3D, or null when the browser has no 3D
   menu: 'main',
   confirm: null,
   saved: null,
@@ -41,6 +43,10 @@ export const Game = {
     this.saved = Story.readSave();
     Chapters.load(this.saved ? this.saved.chapter : 1);
     this.demo = CHAPTER.demo.map(pose => makeFighter({ pose: pose.state, ...pose }));
+    if (this.theatre) this.theatre.close();
+    const petals = { leaves: 24, leafCol: CHAPTER.titleLeaf };
+    this.theatre = canShow3D() ? new TitleTheatre(CHAPTER.titleBg, petals) : null;
+    if (this.theatre) this.theatre.play(this.demo, 0);
   },
   toTitle() {
     this.mode = 'title';
@@ -129,6 +135,7 @@ export function titleY0(n) {
 export function updateTitle(dt) {
   for (const f of Game.demo) animate(f, dt);
   updateLeaves(titleLeaves, 0.7, dt, Game.t);
+  if (Game.theatre) Game.theatre.play(Game.demo, dt);
   if (pressed('m')) Music.toggle();
   if (pressed('g') || inBox(click, W - 210, 20, 190, 44)) {
     Lang.toggle();
@@ -174,10 +181,26 @@ export function updateTitle(dt) {
     opts[pick].go();
   }
 }
+// a soft shadow under the words at the top, as in 3D a bright sky is behind them
+function shadeBehindTitle() {
+  const shade = ctx.createRadialGradient(W / 2, 400, 60, W / 2, 400, 640);
+  shade.addColorStop(0, 'rgba(20,10,6,0.5)');
+  shade.addColorStop(1, 'rgba(20,10,6,0)');
+  ctx.save();
+  ctx.scale(1, 0.45); // wider than it is tall
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, W, H / 0.45);
+  ctx.restore();
+}
 export function renderTitle() {
-  ctx.drawImage(bg(CHAPTER.titleBg), 0, 0);
-  for (const f of Game.demo) drawFighter(f);
-  drawLeaves(titleLeaves, CHAPTER.titleLeaf || '#e0893a');
+  if (Game.theatre) {
+    Game.theatre.render();
+    shadeBehindTitle();
+  } else {
+    ctx.drawImage(bg(CHAPTER.titleBg), 0, 0);
+    for (const f of Game.demo) drawFighter(f);
+    drawLeaves(titleLeaves, CHAPTER.titleLeaf || '#e0893a');
+  }
   finishFrame();
   const a = Math.min(1, Game.t / 1.2);
   ctx.globalAlpha = a;

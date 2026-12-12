@@ -18,6 +18,8 @@ import { POSES, drawFighter, makeFighter } from '../../engine/fighter.js';
 import { drawMiniEnd, drawMiniIntro } from '../../engine/mini.js';
 import { finishFrame } from '../../engine/paint.js';
 import { bg } from '../../engine/ui.js';
+import { RooftopsView } from '../../view3d/games/rooftops.js';
+import { canShow3D } from '../../view3d/theatre.js';
 /* Chapter 5's rooftop chase: a thief runs over the flat roofs of Gulansharo toward the harbour, and Avtandil runs after
    him. Invented for the game. A scene plays it with `yield mini(makeRooftops(opts))`.
 
@@ -364,8 +366,37 @@ export function makeRooftops(opts) {
     }
   }
 
+  let view = null; // the 3D view (view3d/games/rooftops.js), made when the chase is first drawn in 3D
   game.render = function () {
-    const cameraX = runner.x - HERO_SCREEN_X;
+    let thiefScreenX;
+    if (canShow3D()) {
+      if (!view) view = new RooftopsView(game, hero, thief);
+      game.view = view; // for tests
+      view.draw();
+      thiefScreenX = view.thiefScreenX();
+    } else {
+      const cameraX = runner.x - HERO_SCREEN_X;
+      drawPainted(cameraX);
+      thiefScreenX = game.thiefX - cameraX;
+    }
+    finishFrame();
+    drawHUD(thiefScreenX);
+    if (game.phase === 'intro') drawMiniIntro(opts.title, opts.sub, game.t, 2.6);
+    if (game.phase === 'end') {
+      const result = game.result;
+      const lines = result.caught
+        ? ['You have him by the collar, at the edge of a roof.']
+        : [
+            game.thiefX >= course.end
+              ? 'He dropped from the last roof onto the quay, and was lost among the porters.'
+              : 'He is over the roofs and away, too far ahead to follow.',
+          ];
+      drawMiniEnd(result.caught ? 'Caught!' : 'He got away', lines, game.t);
+    }
+  };
+
+  // the painted chase, for a browser without 3D: seen from the side, the roofs scrolling past
+  function drawPainted(cameraX) {
     ctx.drawImage(bg(opts.bg), 0, 0);
     drawFarHouses(cameraX);
     for (const roof of roofs) {
@@ -393,27 +424,18 @@ export function makeRooftops(opts) {
     ctx.globalAlpha = runner.climbT > 0 ? 0.5 + 0.5 * Math.sin(game.t * 20) : 1;
     drawFighter(hero, runner.y);
     ctx.globalAlpha = 1;
-    finishFrame();
-    drawHUD(cameraX);
-    if (game.phase === 'intro') drawMiniIntro(opts.title, opts.sub, game.t, 2.6);
-    if (game.phase === 'end') {
-      const result = game.result;
-      const lines = result.caught
-        ? ['You have him by the collar, at the edge of a roof.']
-        : [
-            game.thiefX >= course.end
-              ? 'He dropped from the last roof onto the quay, and was lost among the porters.'
-              : 'He is over the roofs and away, too far ahead to follow.',
-          ];
-      drawMiniEnd(result.caught ? 'Caught!' : 'He got away', lines, game.t);
-    }
-  };
+  }
 
-  function drawHUD(cameraX) {
+  // thiefScreenX: where the thief is across the screen, in pixels, to say so when he is out of sight ahead
+  function drawHUD(thiefScreenX) {
     text(opts.title, 60, 44, 26, '#f6e8cc', 'left', true);
     if (game.phase !== 'play') return;
     const gap = game.thiefX - runner.x;
     const closeness = clamp(1 - (gap - CATCH_GAP) / (LOSE_GAP - CATCH_GAP), 0, 1);
+    ctx.fillStyle = 'rgba(18,10,6,0.45)';
+    ctx.beginPath();
+    ctx.roundRect(W - 570, 24, 520, 68, 10);
+    ctx.fill();
     text('How close', W - 470, 44, 18, '#ecd9b6', 'right', true);
     brushBar(W - 450, 44, 380, closeness, '#e3b85a', 10);
     const toQuay = Math.max(0, course.end - game.thiefX);
@@ -427,10 +449,13 @@ export function makeRooftops(opts) {
       true,
     );
     // where he is, when he is off the screen
-    const thiefScreenX = game.thiefX - cameraX;
     if (thiefScreenX > W - 30) {
       text('He is ahead ▶', W - 40, 300, 20, '#ffe2a0', 'right', true, '600');
     }
+    ctx.fillStyle = 'rgba(18,10,6,0.45)';
+    ctx.beginPath();
+    ctx.roundRect(W / 2 - 300, H - 47, 600, 34, 10);
+    ctx.fill();
     keyText('Jump: {Space} (hold it to jump higher)      Slide: {S}', W / 2, H - 30, 16, '#efe2c8');
   }
 

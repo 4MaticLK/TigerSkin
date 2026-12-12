@@ -762,7 +762,7 @@ Chapters.define(1, () => {
       'King Rostevan',
       'Then I go bareheaded for three days, and gladly! I taught him that arm myself.',
     );
-    yield focusOn(1780, 630);
+    yield focusOn(1780, 630, 'knight');
     yield say('King Rostevan', 'Avtandil, look. Across the water. Who is that?');
     yield wait(0.4);
     yield narrate(
@@ -1036,7 +1036,7 @@ Chapters.define(1, () => {
     });
   }
   function* sceneChief() {
-    yield focusOn(2010, 900);
+    yield focusOn(2010, 900, 'chief');
     yield say(
       'Robber chief',
       'Stop there. This pass is mine, and everyone who crosses it pays. You look like a man who can pay a great deal.',
@@ -1664,7 +1664,7 @@ Chapters.define(1, () => {
     );
   }
   function* sceneLeopard() {
-    yield focusOn(1760, 1390);
+    yield focusOn(1760, 1390, 'leopard');
     yield say(
       'The Leopard',
       'Another rich one, riding alone to my well! Your horse, your purse, your sword. Quickly, now.',
@@ -1854,7 +1854,7 @@ Chapters.define(1, () => {
     );
   }
   function* sceneAmbush2() {
-    yield focusOn(1960, 560);
+    yield focusOn(1960, 560, 'captain');
     yield say(
       'Captain of the pass',
       'That is far enough, lowlander. Nobody goes up to the caves. The wild man up there is ours: he frightens off the curious, and we keep what they drop.',
@@ -1936,7 +1936,7 @@ Chapters.define(1, () => {
     yield narrate('The path to the caves lies open.');
   }
   function* sceneHermit() {
-    yield focusOn(2350, 300);
+    yield focusOn(2350, 300, 'hermit');
     yield act(() => {
       const h = World.npc('hermit');
       if (h) h.visible = true;
@@ -2029,7 +2029,7 @@ Chapters.define(1, () => {
   }
   function* sceneHarbour() {
     if (Story.has('spared_captain')) {
-      yield focusOn(1340, 990);
+      yield focusOn(1340, 990, 'watchman');
       yield say(
         'The harbour watchman',
         'Halt there, stranger... No. Wait. It is you. The rider of the pass.',
@@ -2055,7 +2055,7 @@ Chapters.define(1, () => {
         );
       });
     } else {
-      yield focusOn(1260, 960);
+      yield focusOn(1260, 960, 'guard');
       yield say(
         'Harbour guard',
         'Halt! Foreigners do not come down to the quay asking questions. The harbourmaster says that is how spies come in.',

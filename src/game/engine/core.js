@@ -306,35 +306,55 @@ export function text(
   ctx.fillStyle = color;
   ctx.fillText(str, x, y);
 }
-/* Italic text in which {L}, {Space} and the like are drawn as upright key caps, so a key name cannot be misread
-   (in italic Georgia an L looks like an I). Centred on x; returns the total width. With draw false it only measures. */
+/* ---------- key caps: the names of keys, upright in a small box, so that a key cannot be misread (in italic Georgia
+   an L looks like an I). `size` is the size of the letters; a cap is never narrower than it is high. ---------- */
+const CAP_GAP = 6; // pixels between two caps
+function keyCapWidth(name, size) {
+  ctx.font = font(size, false, '700');
+  return Math.max(size + 10, ctx.measureText(name).width + 14);
+}
+// draws one cap with its left edge at x
+function drawKeyCap(name, x, y, size) {
+  const width = keyCapWidth(name, size);
+  const height = size + 10;
+  ctx.fillStyle = 'rgba(251,233,194,0.16)';
+  ctx.strokeStyle = 'rgba(217,164,65,0.9)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(x, y - height / 2, width, height, 5);
+  ctx.fill();
+  ctx.stroke();
+  text(name, x + width / 2, y + 1, size, '#fff4dc', 'center', false, '700', false);
+}
+// several caps side by side, starting at x
+export function drawKeyCaps(names, x, y, size) {
+  let left = x;
+  for (const name of names) {
+    drawKeyCap(name, left, y, size);
+    left += keyCapWidth(name, size) + CAP_GAP;
+  }
+}
+export function keyCapsWidth(names, size) {
+  const widths = names.map(name => keyCapWidth(name, size) + CAP_GAP);
+  return widths.reduce((sum, width) => sum + width, -CAP_GAP);
+}
+/* Italic text in which {L}, {Space} and the like are drawn as key caps. Centred on x; returns the total width. With
+   draw false it only measures. */
 export function keyText(str, x, y, size, color, draw = true) {
   const parts = tr(String(str)).split(/\{([^}]+)\}/);
   const capSize = Math.round(size * 0.78);
-  const pad = 7;
-  const widths = parts.map((s, i) => {
-    ctx.font = i % 2 ? font(capSize, false, '700') : font(size, true);
-    return ctx.measureText(s).width + (i % 2 ? pad * 2 + 6 : 0);
+  const widths = parts.map((part, i) => {
+    if (i % 2) return keyCapWidth(part, capSize) + CAP_GAP;
+    ctx.font = font(size, true);
+    return ctx.measureText(part).width;
   });
-  const total = widths.reduce((a, b) => a + b, 0);
+  const total = widths.reduce((sum, width) => sum + width, 0);
   if (!draw) return total;
-  let cx = x - total / 2;
-  parts.forEach((s, i) => {
-    if (i % 2) {
-      const bw = widths[i] - 6;
-      const bh = capSize + 10;
-      ctx.fillStyle = 'rgba(251,233,194,0.16)';
-      ctx.strokeStyle = 'rgba(217,164,65,0.9)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.roundRect(cx + 3, y - bh / 2, bw, bh, 5);
-      ctx.fill();
-      ctx.stroke();
-      text(s, cx + 3 + bw / 2, y + 1, capSize, '#fff4dc', 'center', false, '700', false);
-    } else if (s) {
-      text(s, cx, y, size, color, 'left', true);
-    }
-    cx += widths[i];
+  let left = x - total / 2;
+  parts.forEach((part, i) => {
+    if (i % 2) drawKeyCap(part, left + CAP_GAP / 2, y, capSize);
+    else if (part) text(part, left, y, size, color, 'left', true);
+    left += widths[i];
   });
   return total;
 }

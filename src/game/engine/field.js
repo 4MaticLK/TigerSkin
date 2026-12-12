@@ -1,34 +1,10 @@
-import {
-  GROUND,
-  H,
-  INK,
-  TAU,
-  W,
-  clamp,
-  ctx,
-  down,
-  ell,
-  hit,
-  keyText,
-  lerp,
-  rng,
-  sfx,
-  star,
-  text,
-} from './core.js';
+import { H, INK, TAU, W, clamp, ctx, ell, lerp, rng, sfx, star, text } from './core.js';
 import { Duel } from './duel.js';
-import { LOOK, animate, drawFighter, makeFighter, setState } from './fighter.js';
+import { LOOK } from './fighter.js';
 import { Mini, mini } from './mini.js';
-import {
-  THEMES,
-  drawLeaves,
-  finishFrame,
-  makeBackdrop,
-  makeLeaves,
-  updateLeaves,
-} from './paint.js';
 import { CHAPTER, Script, Story, act, duel, say, wait } from './script.js';
-import { PORTRAIT, Toast, bg } from './ui.js';
+import { PORTRAIT, Toast } from './ui.js';
+import { makeStandoff } from './standoff.js';
 import { World, polyDist } from './world.js';
 import { Kit, coinIcon, populateShops, renderShopMarkers, shopPointers } from './kit.js';
 /* The open field: things to do between the poem's scenes, the way the road offers them.
@@ -686,15 +662,13 @@ export const Field = {
       text(s, x + 18, y0 + 20, 18, '#f6e8cc', 'left', true);
     });
     const edge = (wx, wy, kind) => {
-      const sx = wx - cx;
-      const sy = wy - cy;
-      if (sx > 30 && sx < W - 30 && sy > 70 && sy < H - 50) return;
+      const spot = World.toScreen(wx, wy);
+      const isOnScreen =
+        spot.isInFront && spot.x > 30 && spot.x < W - 30 && spot.y > 70 && spot.y < H - 50;
+      if (isOnScreen) return;
       const dist = Math.hypot(wx - player.x, wy - player.y);
       if (dist > 1100) return;
-      const angle = Math.atan2(wy - player.y, wx - player.x);
-      const r = 92;
-      const x = player.x - cx + Math.cos(angle) * r;
-      const y = player.y - cy + Math.sin(angle) * r;
+      const { x, y } = World.besidePlayer(wx, wy, { pixels: 92, metres: 4.2 });
       ctx.globalAlpha = clamp(1.4 - dist / 1100, 0.3, 0.9);
       icon(kind, x, y, 0.8);
       ctx.globalAlpha = 1;
@@ -922,239 +896,6 @@ function* springScene(i) {
     Story.save();
   });
 }
-
-/* ---------- the standoff ----------
-   Side view, two men and the wind. Hold J (or Space) to begin. He feints, once or more; then he truly strikes, with
-   the gold glint. Let go of J within the moment after the glint and you cut him down as he comes. Let go during a feint
-   or too late, and he cuts you. */
-export function makeStandoff(opts) {
-  const game = {
-    done: false,
-    result: null,
-    phase: 'intro',
-    t: 0,
-    held: false,
-    feints: [],
-    real: 0,
-    fx: [],
-    msg: '',
-    slow: 0,
-  };
-  const theme = THEMES[opts.theme] || THEMES.road;
-  const back = opts.bg
-    ? bg(opts.bg)
-    : makeStandoff.bk[opts.theme] || (makeStandoff.bk[opts.theme] = makeBackdrop(theme, 77));
-  const me = makeFighter({
-    name: opts.hero.name,
-    look: Kit.look(opts.hero.name, opts.hero.look),
-    x: 360,
-    facing: 1,
-    pose: 'guardLow',
-    state: 'idle',
-  });
-  const win = 0.42 * (1 + Kit.stats(opts.hero.name).focus * 0.5); // a steadier eye (focus) gives a longer moment to strike
-  const foe = makeFighter({
-    name: opts.foe.name,
-    look: opts.foe.look,
-    x: 920,
-    facing: -1,
-    pose: 'guardHigh',
-    state: 'idle',
-    scale: opts.foe.scale,
-  });
-  me.guard = 'low';
-  const leaves = makeLeaves(Math.max(30, theme.leafN || 20));
-  const holding = () => !!(down['j'] || down[' ']);
-  function plan() {
-    const n = Math.floor(Math.random() * 3) + (Math.random() < 0.4 ? 1 : 0);
-    let t = 0.9 + Math.random() * 0.8;
-    game.feints = [];
-    for (let i = 0; i < n; i++) {
-      game.feints.push({ at: t, done: false });
-      t += 0.7 + Math.random() * 1.0;
-    }
-    game.real = t + 0.4 + Math.random() * 1.1;
-  }
-  function finish(win, msg) {
-    game.phase = 'end';
-    game.t = 0;
-    game.msg = msg;
-    game.result = { win };
-    if (win) {
-      sfx('hit');
-      sfx('win');
-      game.slow = 0.9;
-      me.x = 820;
-      setState(me, 'strike');
-      me.atk = { line: 'high' };
-      setState(foe, 'kneel');
-      foe.hp = 0;
-      for (let i = 0; i < 26; i++) {
-        const angle = Math.random() * TAU;
-        const v = 150 + Math.random() * 380;
-        game.fx.push({
-          x: 880,
-          y: GROUND - 150,
-          vx: Math.cos(angle) * v,
-          vy: Math.sin(angle) * v - 120,
-          t: 0,
-        });
-      }
-    } else {
-      sfx('hit');
-      sfx('lose');
-      setState(foe, 'strike');
-      foe.atk = { line: 'high' };
-      foe.x = 520;
-      setState(me, 'hurt');
-    }
-  }
-  game.update = function (realDt) {
-    const dt = realDt * (game.slow > 0 ? 0.3 : 1);
-    game.slow = Math.max(0, game.slow - realDt);
-    game.t += dt;
-    animate(me, dt);
-    animate(foe, dt);
-    updateLeaves(leaves, 1.4, dt, game.t);
-    for (const p of game.fx) {
-      p.t += dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.vy += 600 * dt;
-    }
-    if (game.phase === 'intro') {
-      if (game.t > 1.2 && holding()) {
-        game.phase = 'hold';
-        game.t = 0;
-        plan();
-        sfx('select');
-      }
-      return;
-    }
-    if (game.phase === 'hold') {
-      for (const f of game.feints) {
-        if (!f.done && game.t >= f.at) {
-          f.done = true;
-          setState(foe, 'windup');
-          foe.atk = { line: 'high' };
-          sfx('dodge');
-          f.back = game.t + 0.28;
-        }
-      }
-      for (const f of game.feints) {
-        if (f.back && game.t >= f.back) {
-          f.back = null;
-          setState(foe, 'idle');
-          foe.atk = null;
-        }
-      }
-      if (game.t >= game.real && foe.state !== 'strike') {
-        setState(foe, 'strike');
-        foe.atk = { line: 'high' };
-        foe.glint = { t: 0, heavy: false };
-        sfx('glint');
-        game.strikeAt = game.t;
-      }
-      if (foe.glint) {
-        foe.glint.t += dt;
-        if (foe.glint.t > 0.4) foe.glint = null;
-      }
-      if (game.strikeAt != null) foe.x = Math.max(560, foe.x - 900 * dt);
-      if (!holding()) {
-        if (game.strikeAt != null && game.t - game.strikeAt <= win) {
-          finish(true, 'Cut down in one stroke');
-        } else {
-          finish(false, game.strikeAt != null ? 'Too late' : 'Too soon: it was a feint');
-        }
-      } else if (game.strikeAt != null && game.t - game.strikeAt > win) {
-        finish(false, 'Too late');
-      }
-      return;
-    }
-    if (game.phase === 'end') {
-      if (
-        game.t > (game.result.win ? 0.7 : 1.0) &&
-        (hit['enter'] || hit['j'] || hit[' '] || hit['e'] || game.t > 2.2)
-      ) {
-        game.done = true;
-      }
-    }
-  };
-  game.render = function () {
-    ctx.drawImage(back, 0, 0);
-    const tension = game.phase === 'hold' ? Math.min(1, game.t / 2) : game.phase === 'end' ? 1 : 0;
-    ctx.fillStyle = `rgba(10,6,4,${0.15 + 0.35 * tension})`;
-    ctx.fillRect(0, 0, W, H);
-    drawFighter(foe);
-    drawFighter(me);
-    if (foe.glint) {
-      const x = foe.tipW.x;
-      const y = foe.tipW.y;
-      const k = foe.glint.t / 0.4;
-      const R = 40 * (1 - k * 0.6);
-      const glow = ctx.createRadialGradient(x, y, 0, x, y, R * 1.6);
-      glow.addColorStop(0, `rgba(255,215,110,${0.9 * (1 - k)})`);
-      glow.addColorStop(1, 'rgba(255,215,110,0)');
-      ctx.fillStyle = glow;
-      ctx.fillRect(x - R * 2, y - R * 2, R * 4, R * 4);
-    }
-    for (const p of game.fx) {
-      if (p.t < 0.8) {
-        ctx.fillStyle = `rgba(255,240,210,${1 - p.t / 0.8})`;
-        ell(ctx, p.x, p.y, 2.5, 2.5);
-      }
-    }
-    drawLeaves(leaves, theme.leaf || '#e0893a');
-    finishFrame();
-    // letterbox
-    const bar = 40 + 40 * tension;
-    ctx.fillStyle = '#0a0604';
-    ctx.fillRect(0, 0, W, bar);
-    ctx.fillRect(0, H - bar, W, bar);
-    if (game.phase === 'intro') {
-      const a = Math.min(1, game.t * 2);
-      ctx.globalAlpha = a;
-      text(opts.what || 'An ambush', W / 2, 150, 24, '#d9a441', 'center', true);
-      text('Standoff', W / 2, 200, 54, '#f6e2b0', 'center', true, '600');
-      keyText(
-        'Hold {J} and wait. He will feint. Let go the instant he truly strikes.',
-        W / 2,
-        262,
-        22,
-        '#ecd9b6',
-      );
-      if (game.t > 1.2) keyText('Hold {J} to begin', W / 2, H - 120, 22, '#ffe2a0');
-      ctx.globalAlpha = 1;
-    } else if (game.phase === 'hold') {
-      const pulse = 0.5 + 0.5 * Math.sin(game.t * 6);
-      ctx.globalAlpha = 0.45 + 0.3 * pulse;
-      text('Steady...', W / 2, 170, 30, '#f6e2b0', 'center', true);
-      ctx.globalAlpha = 1;
-    } else if (game.phase === 'end') {
-      text(
-        game.msg,
-        W / 2,
-        190,
-        44,
-        game.result.win ? '#f6e2b0' : '#ffb59a',
-        'center',
-        true,
-        '600',
-      );
-      text(
-        game.result.win ? 'The rest draw their swords.' : 'Wounded, you draw your sword.',
-        W / 2,
-        244,
-        22,
-        '#ecd9b6',
-        'center',
-        true,
-      );
-    }
-  };
-  return game;
-}
-makeStandoff.bk = {};
 
 /* ---------- small pictures ---------- */
 function drawCampFire(x, y, t) {

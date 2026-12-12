@@ -3,6 +3,8 @@ import { animate, drawFighter, makeFighter } from '../../engine/fighter.js';
 import { drawMiniEnd, drawMiniIntro } from '../../engine/mini.js';
 import { finishFrame } from '../../engine/paint.js';
 import { bg } from '../../engine/ui.js';
+import { HaggleView } from '../../view3d/games/haggle.js';
+import { canShow3D } from '../../view3d/theatre.js';
 /* Chapter 5's market game: haggling over the caravan's silk at a stall in the bazaar of Gulansharo. Invented for the
    game: in the poem Avtandil lives in the city as the chief of a caravan of merchants (stanzas 1040-1053), and Usam
    calls him "a very hard bargainer". A scene plays it with `yield mini(makeHaggle(opts))`.
@@ -196,11 +198,17 @@ export function makeHaggle(opts) {
     }
   };
 
+  let view = null; // the 3D view (view3d/games/haggle.js), made when the game is first drawn in 3D
   game.render = function () {
-    ctx.drawImage(bg(opts.bg), 0, 0);
-    drawStall();
-    drawFighter(seller);
-    if (game.buyer) drawFighter(game.buyer);
+    if (canShow3D()) {
+      if (!view) view = new HaggleView(opts, seller);
+      view.draw(game);
+    } else {
+      ctx.drawImage(bg(opts.bg), 0, 0);
+      drawStall();
+      drawFighter(seller);
+      if (game.buyer) drawFighter(game.buyer);
+    }
     finishFrame();
     drawBubble();
     if (game.buyer && game.phase !== 'end') drawBar();
@@ -255,8 +263,9 @@ export function makeHaggle(opts) {
     const lines = wrap(game.bubble, 380, 19, true);
     const width = 420;
     const height = 44 + lines.length * 26;
-    const x = Math.min(W - width - 20, game.buyer.x - width / 2);
-    const y = 300 - height;
+    const head = (view && view.overBuyersHead()) || { x: game.buyer.x, y: 300 };
+    const x = Math.min(W - width - 20, head.x - width / 2);
+    const y = Math.max(70, head.y - height);
     panel(x, y, width, height, 0.72, 14);
     text(game.buyer.name, x + 20, y + 22, 18, '#e3b85a', 'left', false, '600');
     lines.forEach((line, i) => text(line, x + 20, y + 50 + i * 26, 19, '#f3e6cc', 'left', true));

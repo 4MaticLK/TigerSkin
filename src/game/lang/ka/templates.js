@@ -133,10 +133,6 @@ export const TEMPLATES = [
     '{0}   Chapter {1} of {2}   {3}      Q or Esc to close',
     '{0}   თავი {1} / {2}   {3}      Q ან Esc — დახურვა',
   ],
-  [
-    'M  music: {0}     I  gear     Q  ledger     R  restart chapter',
-    'M  მუსიკა: {0}     I  აღჭურვილობა     Q  დავთარი     R  თავი თავიდან',
-  ],
   ['Restart {0} from the beginning? Y / N', 'დავიწყოთ თავიდან: {0}? Y / N'],
   ['Speak with {0}', 'საუბარი: {0}'],
   ['Optional: {0}', 'სურვილისამებრ: {0}'],

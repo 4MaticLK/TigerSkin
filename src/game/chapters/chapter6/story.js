@@ -688,18 +688,7 @@ Chapters.define(6, () => {
       if (!n || !n.visible) return;
       const lead = i === 0 ? player : World.npc(ids[i - 1]) || player;
       const gap = i === 0 ? gap0 : 52;
-      const dist = Math.hypot(lead.x - n.x, lead.y - n.y);
-      if (dist > gap) {
-        World.moveToward(
-          n,
-          lead.x - Math.cos(lead.ang) * gap * 0.7,
-          lead.y - Math.sin(lead.ang) * gap * 0.7,
-          Math.min(380, dist * 2.4),
-          dt,
-        );
-      } else {
-        n.moving = false;
-      }
+      World.follow(n, i, lead, gap, 380, dt);
     });
   }
 
@@ -825,7 +814,7 @@ Chapters.define(6, () => {
           { id: 'tar', name: 'Tariel', look: 'tariel', x: 880, facing: 1, state: 'stand' },
           { id: 'avt', name: 'Avtandil', look: 'avtandil', x: -140, facing: 1 },
         ],
-        { overlay: drawFrontReeds },
+        { overlay: drawFrontReeds, scenery: ['frontReeds'] },
       );
       Music.set('calm');
     });
@@ -925,7 +914,7 @@ Chapters.define(6, () => {
           { id: 'tar', name: 'Tariel', look: 'tariel', x: 600, facing: -1, state: 'kneel' },
           { id: 'avt', name: 'Avtandil', look: 'avtandil', x: 440, facing: 1, state: 'kneel' },
         ],
-        { overlay: drawFrontReeds },
+        { overlay: drawFrontReeds, scenery: ['frontReeds'] },
       );
     });
     yield fade(0, 0.6);

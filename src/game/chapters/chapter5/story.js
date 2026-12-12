@@ -506,18 +506,7 @@ Chapters.define(5, () => {
       if (!n || !n.visible) return;
       const lead = i === 0 ? player : World.npc(ids[i - 1]) || player;
       const gap = i === 0 ? gap0 : 46;
-      const dist = Math.hypot(lead.x - n.x, lead.y - n.y);
-      if (dist > gap) {
-        World.moveToward(
-          n,
-          lead.x - Math.cos(lead.ang) * gap * 0.7,
-          lead.y - Math.sin(lead.ang) * gap * 0.7,
-          Math.min(300, dist * 2.4),
-          dt,
-        );
-      } else {
-        n.moving = false;
-      }
+      World.follow(n, i, lead, gap, 300, dt);
     });
   }
   const ESCORT = ['ps0', 'ps1', 'ps2', 'ps3', 'ps4', 'ps5'];
@@ -1257,6 +1246,7 @@ Chapters.define(5, () => {
           { id: 's4', name: "Patman's slave", look: 'patmanSlave', x: -320, facing: 1 },
         ],
         {
+          scenery: ['nestanBoat'],
           under: () => {
             Stage.boatK = lerp(Stage.boatK, Stage.boatTo, 0.012);
             drawNestanBoat(Stage.boatK);
@@ -3006,17 +2996,21 @@ Chapters.define(5, () => {
       if (!flags.verseDone) return { text: 'Optional: sing by the sea', x: 1150, y: 1390 };
       return null;
     },
-    // the drifted bales on the sand, with a glint so the eye finds them (populate puts a spot on each to take it up)
+    // the drifted bales still on the sand (populate puts a spot on each to take it up); the 3D view lays them out too
+    groundItems(key) {
+      if (key !== 'gulansharo' || !Story.has('harbourMet')) return [];
+      const bales = BALES.map(([x, y], i) => ({ type: 'bale', x, y, i, glint: true }));
+      return bales.filter(bale => !Story.has('bale' + bale.i));
+    },
+    // the bales on the top-down map, with a glint so the eye finds them
     renderGround(key, cameraX, cameraY, t) {
-      if (key !== 'gulansharo' || !Story.has('harbourMet')) return;
-      BALES.forEach(([x, y], i) => {
-        if (Story.has('bale' + i)) return;
+      for (const { x, y, i } of this.groundItems(key)) {
         drawBale(x - cameraX, y - cameraY, 0.8, 0.3);
         const shine = 0.5 + 0.5 * Math.sin(t * 3 + i);
         ctx.globalAlpha = shine;
         star(x - cameraX + 14, y - cameraY - 14, 7, '#fff4c8', t);
         ctx.globalAlpha = 1;
-      });
+      }
     },
   };
 

@@ -52,6 +52,17 @@ window.stealthTrial = function (key, start, route, maxT = 240) {
       );
     });
   const keys = ['w', 'a', 's', 'd', 'shift'];
+  // hold the keys for a step of dx, dy on the map; in 3D they point away from the camera, not up the map
+  const creepToward = (dx, dy) => {
+    const turn = View3D.isOn
+      ? Math.atan2(dy, dx) - View3D.stage.view.looking
+      : Math.atan2(dy, dx) + Math.PI / 2;
+    down['shift'] = true;
+    if (Math.cos(turn) > 0.38) down['w'] = true;
+    if (Math.cos(turn) < -0.38) down['s'] = true;
+    if (Math.sin(turn) > 0.38) down['d'] = true;
+    if (Math.sin(turn) < -0.38) down['a'] = true;
+  };
   while (t < maxT && wi < route.length) {
     const [tx, ty] = route[wi];
     const dx = tx - p.x;
@@ -63,11 +74,7 @@ window.stealthTrial = function (key, start, route, maxT = 240) {
     }
     for (const k of keys) down[k] = false;
     if (!danger(p.x + (dx / d) * 30, p.y + (dy / d) * 30)) {
-      down['shift'] = true;
-      if (dx < -5) down['a'] = true;
-      if (dx > 5) down['d'] = true;
-      if (dy < -5) down['w'] = true;
-      if (dy > 5) down['s'] = true;
+      creepToward(dx, dy);
     }
     World.update(dt, true);
     t += dt;

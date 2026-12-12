@@ -64,7 +64,8 @@ export function sourceFiles() {
     for (const f of fs.readdirSync(d)) {
       const p = path.join(d, f);
       if (fs.statSync(p).isDirectory()) {
-        if (f !== 'lang') go(p);
+        // lang holds the translations themselves; view3d shows no words, and its shaders read like prose
+        if (f !== 'lang' && f !== 'view3d') go(p);
       } else if (f.endsWith('.js') && f !== 'lang.js') {
         out.push(p);
       }

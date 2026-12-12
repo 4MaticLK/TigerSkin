@@ -16,6 +16,8 @@ import {
 import { LOOK, animate, drawFighter, makeFighter, setState } from '../../engine/fighter.js';
 import { THEMES, finishFrame, makeBackdrop, makeHall, paintGround } from '../../engine/paint.js';
 import { BG_MAKERS, PORTRAIT, bg } from '../../engine/ui.js';
+import { RamView } from '../../view3d/games/ram.js';
+import { canShow3D } from '../../view3d/theatre.js';
 /* Chapter 4 art: the lion and the panther, the corsairs, the Baghdad merchants and Pridon's people; the reeds, the
    shore by night, Pridon's hall, the open sea and the ship's deck; and the ram on the corsair ship (a small game).
    Everything here adds to the engine's shared tables (LOOK, PORTRAIT, MOODS, BG_MAKERS). */
@@ -694,7 +696,19 @@ export function makeRamGame() {
       }
     }
   };
+  let view = null; // the 3D view (view3d/games/ram.js), made when the game is first drawn in 3D
   game.render = function () {
+    if (canShow3D()) {
+      if (!view) view = new RamView(hero, crew);
+      view.draw(game);
+      finishFrame();
+    } else {
+      drawPaintedSea();
+    }
+    drawWords();
+  };
+  // the painted ships, for a browser without 3D
+  function drawPaintedSea() {
     ctx.save();
     if (game.shake > 0) {
       ctx.translate((Math.random() - 0.5) * game.shake, (Math.random() - 0.5) * game.shake);
@@ -792,6 +806,9 @@ export function makeRamGame() {
     drawFighter(hero, GROUND - 36 + bob);
     finishFrame();
     ctx.restore();
+  }
+  // what is painted over the fight in 3D too: what happened, the key, and the cards
+  function drawWords() {
     if (game.msgT > 0) text(game.msg, W / 2, 150, 26, '#fbe9c2', 'center', true);
     if (game.phase === 'play' && game.mode !== 'broken') {
       ctx.fillStyle = 'rgba(18,10,6,0.45)';
@@ -840,6 +857,6 @@ export function makeRamGame() {
       );
       text('Enter: continue', W / 2, 560, 22, '#d9a441', 'center', true);
     }
-  };
+  }
   return game;
 }

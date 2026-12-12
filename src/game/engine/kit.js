@@ -20,6 +20,8 @@ import { LOOK, animate, drawFighter, makeFighter } from './fighter.js';
 import { CHAPTER, Story, say } from './script.js';
 import { World } from './world.js';
 import { tr } from './lang.js';
+import { drawFullLength } from '../view3d/portraits.js';
+import { canShow3D } from '../view3d/theatre.js';
 /* Gear, gold and merchants: what a hero carries, what it does for him in a fight, and where he can buy, sell and have
    it improved. Modelled on the open-world games (Ghost of Tsushima above all): rewards come in kinds, not only as
    health. Warm springs still make you hardier; camps and beasts pay in gold, goods and trophies; scrolls of the poem's
@@ -1131,10 +1133,14 @@ export const KitUI = {
     ctx.fillRect(x, y, w, h);
     ctx.fillStyle = 'rgba(0,0,0,0.25)';
     ell(ctx, x + w / 2, y + h - 34, 90, 14);
-    ctx.translate(x + w / 2 - 30, y + h - 34);
-    ctx.scale(1.45, 1.45);
-    ctx.translate(0, -GROUND);
-    drawFighter(this.fig);
+    if (canShow3D()) {
+      drawFullLength(this.fig, x, y, w, h);
+    } else {
+      ctx.translate(x + w / 2 - 30, y + h - 34);
+      ctx.scale(1.45, 1.45);
+      ctx.translate(0, -GROUND);
+      drawFighter(this.fig);
+    }
     ctx.restore();
     ctx.strokeStyle = 'rgba(217,164,65,0.8)';
     ctx.lineWidth = 2;

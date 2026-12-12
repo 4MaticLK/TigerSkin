@@ -177,9 +177,10 @@ export const stageWalk = (id, x) => ({
     return Stage.actor(id).walkTo == null;
   },
 });
-export const focusOn = (x, y) =>
+// look at a map point; with the id of someone standing there, a 3D region's camera frames and follows them
+export const focusOn = (x, y, onWhom = null) =>
   act(() => {
-    World.focus = x == null ? null : { x, y };
+    World.focus = x == null ? null : { x, y, onWhom };
   });
 export const stagePose = (id, state) =>
   act(() => {

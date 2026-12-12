@@ -512,18 +512,7 @@ Chapters.define(4, () => {
       if (!n) return;
       const lead = i === 0 ? player : World.npc(ids[i - 1]) || player;
       const gap = i === 0 ? 70 : 52;
-      const dist = Math.hypot(lead.x - n.x, lead.y - n.y);
-      if (dist > gap) {
-        World.moveToward(
-          n,
-          lead.x - Math.cos(lead.ang) * gap * 0.7,
-          lead.y - Math.sin(lead.ang) * gap * 0.7,
-          Math.min(380, dist * 2.4),
-          dt,
-        );
-      } else {
-        n.moving = false;
-      }
+      World.follow(n, i, lead, gap, 380, dt);
     });
   }
 
@@ -592,7 +581,7 @@ Chapters.define(4, () => {
   function* sceneHill() {
     yield act(() => Story.flag('sawHorse'));
     yield narrate('He climbed the hill, and the plain lay below him in sunshine and shadow.');
-    yield focusOn(HORSE[0], HORSE[1]);
+    yield focusOn(HORSE[0], HORSE[1], 'horse');
     yield wait(1.2);
     yield narrate(
       'At the edge of the rushes stood a black horse, with the reins loose on its neck.',
@@ -615,7 +604,7 @@ Chapters.define(4, () => {
           { id: 'tar', name: 'Tariel', look: 'tariel', x: 690, facing: -1, state: 'grief' },
           { id: 'avt', name: 'Avtandil', look: 'avtandil', x: -140, facing: 1 },
         ],
-        { overlay: drawFrontReeds },
+        { overlay: drawFrontReeds, scenery: ['frontReeds'] },
       );
       Music.set('sad');
     });
@@ -718,7 +707,7 @@ Chapters.define(4, () => {
           { id: 'avt', name: 'Avtandil', look: 'avtandil', x: 470, facing: 1 },
           { id: 'tar', name: 'Tariel', look: 'tariel', x: 800, facing: -1 },
         ],
-        { overlay: drawFrontReeds },
+        { overlay: drawFrontReeds, scenery: ['frontReeds'] },
       );
     });
     yield fade(0, 0.8);
@@ -770,7 +759,7 @@ Chapters.define(4, () => {
           { id: 'tar', name: 'Tariel', look: 'tariel', x: 700, facing: -1 },
           { id: 'pan', name: 'The panther', look: 'panther', x: 1030, facing: -1 },
         ],
-        { overlay: drawFrontReeds },
+        { overlay: drawFrontReeds, scenery: ['frontReeds'] },
       );
     });
     yield ledger('deed', 'Tariel told you how he killed the lion that hurt its beloved.');
@@ -822,7 +811,7 @@ Chapters.define(4, () => {
           { id: 'avt', name: 'Avtandil', look: 'avtandil', x: 470, facing: 1 },
           { id: 'tar', name: 'Tariel', look: 'tariel', x: 800, facing: -1, state: 'grief' },
         ],
-        { overlay: drawFrontReeds },
+        { overlay: drawFrontReeds, scenery: ['frontReeds'] },
       );
     });
     yield fade(0, 0.8);
@@ -1185,7 +1174,7 @@ Chapters.define(4, () => {
       ],
       220,
     );
-    yield focusOn(1950, 480);
+    yield focusOn(1950, 480, 'pridon');
     yield narrate(
       'On a hill in the meadow stood Pridon, with forty men fit to shoot beside him. He saw his ring broken, and was angry.',
     );
@@ -1197,7 +1186,7 @@ Chapters.define(4, () => {
       'Tell your lord: "I am a stranger, alone, far from home. I am the sworn brother of Tariel, and I have been sent to you."',
     );
     yield walk('slave', 1950, 520, 300);
-    yield focusOn(1950, 480);
+    yield focusOn(1950, 480, 'pridon');
     yield narrate(
       "When he heard the name of Tariel, tears sprang from Pridon's eyes. He came down from the hill to meet him.",
     );

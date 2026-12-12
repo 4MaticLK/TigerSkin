@@ -521,7 +521,7 @@ Chapters.define(3, () => {
     'They say you found the knight in the panther skin. Is it true he weeps blood?',
   ];
   function* sceneCamp() {
-    yield focusOn(420, 770);
+    yield focusOn(420, 770, 'shermadin');
     yield narrate(
       'The soldiers saw him and knew him, and ran to Shermadin: "He has come, for whose sake all our joy was bitter!"',
     );

@@ -32,6 +32,9 @@ import {
 } from './paint.js';
 import { CHAPTER, Chapters, Story } from './script.js';
 import { Lang, tr } from './lang.js';
+import { drawBust } from '../view3d/portraits.js';
+import { SceneTheatre, canShow3D, drawEmptyPlace } from '../view3d/theatre.js';
+import { drawPauseMenu } from './pauseMenu.js';
 /* Dialogue with portraits, narration cards, side-view stage scenes, the shairi verse puzzle,
    the oath ledger, pause menu, toasts and fades. */
 
@@ -48,6 +51,11 @@ export const BG_MAKERS = {
 export const BG_CACHE = {};
 export function bg(key) {
   return BG_CACHE[key] || (BG_CACHE[key] = BG_MAKERS[key]());
+}
+// a place with nobody in it, filling the screen
+export function drawPlace(key) {
+  if (canShow3D()) drawEmptyPlace(key);
+  else ctx.drawImage(bg(key), 0, 0);
 }
 
 /* who looks like whom in portraits */
@@ -91,11 +99,15 @@ export function drawPortrait(name, x, y, size, talking) {
   gradient.addColorStop(1, '#2a1810');
   ctx.fillStyle = gradient;
   ctx.fillRect(x, y, size, size);
-  // framed a little low, so a turban's feather or a crown fits inside
-  ctx.translate(x + size / 2 - 10, y + size * 0.46);
-  ctx.scale(size / 84, size / 84);
-  ctx.translate(0, -(GROUND - 176));
-  drawFighter(f);
+  if (canShow3D()) {
+    drawBust(f, x, y, size, size);
+  } else {
+    // framed a little low, so a turban's feather or a crown fits inside
+    ctx.translate(x + size / 2 - 10, y + size * 0.46);
+    ctx.scale(size / 84, size / 84);
+    ctx.translate(0, -(GROUND - 176));
+    drawFighter(f);
+  }
   ctx.restore();
   ctx.strokeStyle = 'rgba(217,164,65,0.8)';
   ctx.lineWidth = 2;
@@ -190,7 +202,9 @@ export const Dialog = {
     const lines = wrap(cur.text, hasP ? 940 : 1100, 23, !cur.speaker);
     const choiceH = cur.choices ? cur.choices.length * 38 + 12 : 0;
     const h = Math.max(hasP ? 196 : 120, 78 + lines.length * 32 + choiceH);
-    const y0 = Stage.active ? 24 : H - h - 24; // in side-view scenes the box sits at the top, clear of the figures
+    // in painted scenes the figures stand low, so the box sits at the top; in 3D the camera keeps them above it
+    const isPaintedScene = Stage.active && !Stage.theatre;
+    const y0 = isPaintedScene ? 24 : H - h - 24;
     panel(40, y0, 1200, h, 0.8);
     let textX = 80;
     if (hasP) {
@@ -278,7 +292,7 @@ export const Card = {
     const cur = this.cur;
     if (!cur) return;
     if (cur.bg) {
-      ctx.drawImage(bg(cur.bg), 0, 0);
+      drawPlace(cur.bg);
     } else {
       ctx.fillStyle = '#140c08';
       ctx.fillRect(0, 0, W, H);
@@ -307,7 +321,9 @@ export const Card = {
   },
 };
 
-/* Side-view scenes: the palace hall, the cave. */
+/* The scenes of talk: the palace hall, the cave. Actors stand and walk on a line, in screen pixels. Options:
+   fire [x, y], leaves (how many) and leafCol, scenery (names in SCENERY, view3d/sets/index.js), and for the painted
+   version only, under(t) and overlay(t), which paint behind and in front of the actors. */
 export const Stage = {
   active: false,
   bgKey: null,
@@ -315,6 +331,7 @@ export const Stage = {
   fire: null,
   t: 0,
   leaves: [],
+  theatre: null, // the SceneTheatre that shows the scene in 3D, or null when the browser has no 3D
   open(bgKey, actors, opts = {}) {
     this.active = true;
     this.bgKey = bgKey;
@@ -339,6 +356,14 @@ export const Stage = {
       fighter.alpha = actor.alpha == null ? 1 : actor.alpha;
       return fighter;
     });
+    if (this.theatre) this.theatre.close();
+    this.theatre = canShow3D() ? new SceneTheatre(bgKey, { ...opts, stage: this }) : null;
+    this.showIn3D(0);
+  },
+  showIn3D(dt) {
+    if (!this.theatre) return;
+    const speaker = Dialog.cur ? Dialog.cur.speaker : null;
+    this.theatre.play(this.actors, speaker, dt);
   },
   actor(id) {
     return this.actors.find(actor => actor.id === id);
@@ -371,8 +396,14 @@ export const Stage = {
       animate(a, dt);
     }
     updateLeaves(this.leaves, 0.6, dt, this.t);
+    this.showIn3D(dt);
   },
   render() {
+    if (this.theatre) {
+      this.theatre.render();
+      finishFrame();
+      return;
+    }
     ctx.drawImage(bg(this.bgKey), 0, 0);
     if (this.fire) drawFire(this.fire[0], this.fire[1], this.t, 1);
     if (this.under) this.under(this.t);
@@ -679,39 +710,6 @@ export const Overlay = {
       text(turn + 'Q or Esc to close', W / 2, 610, 17, '#d9a441', 'center', true);
       return;
     }
-    panel(340, 110, 600, 500, 0.85);
-    text('Paused', W / 2, 160, 40, '#f6e2b0', 'center', true, '600');
-    const rows = [
-      ['Riding', 'WASD or arrows; hold Shift to gallop'],
-      ['Talk / interact', 'E'],
-      ['Gear', 'I  (or Tab): sword, armour, helmet, charms'],
-      ['Oath ledger', 'Q'],
-      ['Duels', 'J high cut · K low cut · L parry (tap) or block (hold) · Space dodge'],
-    ];
-    rows.forEach(([a, b], i) => {
-      text(a, 380, 220 + i * 42, 20, '#d9a441', 'left', true);
-      text(b, 560, 220 + i * 42, 17, '#efe2c8', 'left', true, '', false);
-    });
-    text(
-      `M  music: ${Music.on ? 'on' : 'off'}     I  gear     Q  ledger     R  restart chapter`,
-      W / 2,
-      470,
-      19,
-      '#efe2c8',
-      'center',
-      true,
-    );
-    text(`G  ${Lang.other}`, W / 2, 504, 19, '#efe2c8', 'center', true);
-    text(
-      this.confirmRestart
-        ? `Restart ${CHAPTER.short} from the beginning? Y / N`
-        : 'Esc or Enter to resume',
-      W / 2,
-      540,
-      21,
-      this.confirmRestart ? '#ff9a7a' : '#d9a441',
-      'center',
-      true,
-    );
+    drawPauseMenu(this.confirmRestart);
   },
 };

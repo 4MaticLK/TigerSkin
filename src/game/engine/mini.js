@@ -19,6 +19,8 @@ import {
 import { finishFrame } from './paint.js';
 import { refade, unfade } from './script.js';
 import { bg } from './ui.js';
+import { ArcheryView } from '../view3d/games/archery.js';
+import { canShow3D } from '../view3d/theatre.js';
 /* Small set-piece games a scene runs with `yield mini(game)`, drawn and updated in place of the world or a duel.
    A game is an object with update(dt) and render(); it sets done (and result) when it is over.
    The archery of the hunt lives here; a chapter may define others (Chapter 4's ram on the pirate ship). */
@@ -438,7 +440,22 @@ export function makeArchery(opts) {
       game.result = { hits: game.hits, shots: game.shots, rival: game.rival };
     }
   };
+  let view = null; // the 3D view (view3d/games/archery.js), made when the hunt is first drawn in 3D
   game.render = function () {
+    if (canShow3D()) {
+      if (!view) view = new ArcheryView(opts);
+      game.view = view; // for tests
+      view.draw(game);
+      finishFrame();
+    } else {
+      drawPaintedField();
+      finishFrame();
+      drawPaintedBow();
+    }
+    drawMarks();
+  };
+  // the painted field, for a browser without 3D: the backdrop, the beasts and the arrows in flight
+  function drawPaintedField() {
     ctx.drawImage(bg(opts.bg), 0, 0);
     for (const b of game.beasts) {
       const opt = {
@@ -479,8 +496,9 @@ export function makeArchery(opts) {
       ctx.fill();
       ctx.restore();
     }
-    finishFrame();
-    // the bow, drawn toward the aim
+  }
+  // the painted bow, drawn toward the aim
+  function drawPaintedBow() {
     const aim = Math.atan2(game.ret.y - BOW.y, game.ret.x - BOW.x);
     const drawn = game.phase === 'play' && game.cool <= 0.15 && game.left > 0;
     ctx.save();
@@ -529,6 +547,9 @@ export function makeArchery(opts) {
     ctx.fill();
     ctx.stroke();
     ctx.restore();
+  }
+  // what is painted over the field in 3D too: the aim mark, the floating words, the score and the cards
+  function drawMarks() {
     // the aim mark
     if (game.phase === 'play') {
       const r = 16;
@@ -623,7 +644,7 @@ export function makeArchery(opts) {
       lines.forEach((l, i) => text(l, W / 2, 330 + i * 32, 22, '#ecd9b6', 'center', true));
       text('Enter: continue', W / 2, 560, 22, '#d9a441', 'center', true);
     }
-  };
+  }
   return game;
 }
 

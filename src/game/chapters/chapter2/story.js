@@ -743,7 +743,7 @@ Chapters.define(2, () => {
           { id: 'asm', name: 'Asmat', look: 'asmatYoung', x: 600, facing: -1 },
           { id: 'nes', name: 'Nestan-Darejan', look: 'nestan', x: 1050, facing: -1 },
         ],
-        { overlay: drawCurtain, leaves: 10, leafCol: '#f4a8c0' },
+        { overlay: drawCurtain, scenery: ['nestanCurtain'], leaves: 10, leafCol: '#f4a8c0' },
       );
       Music.set('court');
     });
@@ -971,7 +971,7 @@ Chapters.define(2, () => {
     yield narrate(
       'The Khatavians saw our armour and knew their trap was found. They came out of the woods on both sides of the road.',
     );
-    yield focusOn(1850, 820);
+    yield focusOn(1850, 820, 'captain');
     yield say(
       'Khatavian captain',
       'The great Tariel, with a handful of men! Ramaz will pay his weight in gold for your head.',
@@ -996,7 +996,7 @@ Chapters.define(2, () => {
     );
   }
   function* sceneRamaz() {
-    yield focusOn(2420, 720);
+    yield focusOn(2420, 720, 'ramaz');
     yield say(
       'King Ramaz',
       "You come to a king's welcome in armour, Tariel? We take your treachery ill.",

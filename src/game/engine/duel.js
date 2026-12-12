@@ -34,6 +34,8 @@ import {
 import { CHAPTER, DUELS } from './script.js';
 import { bg } from './ui.js';
 import { BASE, Kit } from './kit.js';
+import { DuelView } from '../view3d/duels/duelView.js';
+import { canShow3D } from '../view3d/theatre.js';
 /* The duel engine (from the duel prototype). Duel.start(index, {maxHp, onEnd}) runs one side-view duel
    from the chapter's DUELS list, with the chapter's hero (CHAPTER.hero, or a duel's own `hero`).
    onEnd({result: 'win', mercy: 'spare' | 'finish' | null, hp}) fires when the player continues after winning; hp is the
@@ -48,6 +50,7 @@ export const Duel = (() => {
   let curFight = null;
   let hero = null;
   let theme = null;
+  let view = null; // the DuelView, or null when the browser has no 3D; then the four below are painted instead
   let backdrop = null;
   let grass = null;
   let leaves = [];
@@ -71,11 +74,7 @@ export const Duel = (() => {
   // a duel is an index into the chapter's DUELS, or a duel's own description (the fights in the field are made up as they happen)
   const backdropKey = (which, fight) =>
     typeof which === 'object' ? 'theme:' + fight.theme : which;
-  function start(which, options) {
-    opts = options || {};
-    duelIdx = which;
-    const fight = (curFight = typeof which === 'object' ? which : DUELS[which]);
-    theme = THEMES[fight.theme];
+  function paintBackdrop(which, fight) {
     backdrop = fight.bg
       ? bg(fight.bg)
       : backdrops[backdropKey(which, fight)] ||
@@ -83,6 +82,15 @@ export const Duel = (() => {
           theme,
           typeof which === 'object' ? 41 : 11 + which * 7,
         ));
+  }
+  function start(which, options) {
+    opts = options || {};
+    duelIdx = which;
+    const fight = (curFight = typeof which === 'object' ? which : DUELS[which]);
+    theme = THEMES[fight.theme];
+    if (view) view.close();
+    view = canShow3D() ? new DuelView(fight) : null;
+    if (!view) paintBackdrop(which, fight);
     grass = fight.deck ? { back: [], front: [] } : makeGrass(theme);
     leaves = makeLeaves(theme.leafN);
     hero = fight.hero || CHAPTER.hero;
@@ -710,8 +718,29 @@ export const Duel = (() => {
     }
   }
 
-  const MERCY = { x: 330, y: 470, w: 280, h: 56 };
-  const FINISH = { x: 670, y: 470, w: 280, h: 56 };
+  /* Where the words of the end are written, in screen pixels from the top. Over the painted picture they stand in the
+     middle; in 3D they keep to the top and the bottom, as the two men are seen close between them. */
+  const END_ROWS = {
+    painted: { title: 200, stats: 270, line: 400, boxes: 470, chosen: 420, next: 560 },
+    inView: { title: 92, stats: 140, line: 566, boxes: 596, chosen: 600, next: 656 },
+  };
+  const endRows = () => (view ? END_ROWS.inView : END_ROWS.painted);
+  const MERCY = {
+    x: 330,
+    w: 280,
+    h: 56,
+    get y() {
+      return endRows().boxes;
+    },
+  };
+  const FINISH = {
+    x: 670,
+    w: 280,
+    h: 56,
+    get y() {
+      return endRows().boxes;
+    },
+  };
   function update(realDt) {
     if (!active) return;
     sceneT += realDt;
@@ -754,13 +783,18 @@ export const Duel = (() => {
         }
         return;
       }
-      if (endInfo.choice === 'spare') {
+      // (endInfo is empty when a lost fight has just begun again)
+      if (endInfo && endInfo.choice === 'spare') {
         foe.walking = true;
         foe.facing = 1;
         foe.x += 90 * realDt;
       }
     }
     updateAmbient(scene === 'fight' ? dt : realDt);
+    if (view) {
+      const shown = { player, foe, scene, sceneT, slowT, shake, endInfo, particles };
+      view.update(shown, scene === 'fight' ? dt : realDt, realDt);
+    }
   }
 
   /* ---------- drawing ---------- */
@@ -835,8 +869,19 @@ export const Duel = (() => {
     }
     ctx.globalAlpha = 1;
   }
+  // the mark over the foe's head that tells which line he guards: the lit half is the line, high or low
   function drawGuardMark(foe) {
     if (foe.state === 'kneel') return;
+    if (!view) {
+      paintGuardMark(foe);
+      return;
+    }
+    const place = view.guardMarkAt(foe);
+    if (place && scene === 'fight') paintGuardShield(foe, place.x, place.y);
+  }
+  // while he changes line the mark flickers
+  const isMarkOff = foe => foe.state === 'switch' && Math.floor(foe.t * 16) % 2 === 0;
+  function paintGuardMark(foe) {
     const x = foe.x;
     const y = (foe.headY || GROUND - 190) - 52;
     const broken = foe.state === 'broken';
@@ -853,9 +898,40 @@ export const Duel = (() => {
       ctx.fill();
       ctx.stroke();
     };
-    const switching = foe.state === 'switch' && Math.floor(foe.t * 16) % 2 === 0;
+    const switching = isMarkOff(foe);
     seg(y, !switching && foe.guard === 'high');
     seg(y + 16, !switching && foe.guard === 'low');
+  }
+  /* In 3D the mark is a small shield, its point at (x, y), larger than the painted one, as the fighters are seen larger
+     and from farther round. The half that guards is gold; the open half is dark, with a pale rim. */
+  function paintGuardShield(foe, x, y) {
+    const half = 17; // half its width, in pixels
+    const top = y - 46;
+    const middle = top + 22;
+    const upper = new Path2D();
+    upper.roundRect(x - half, top, half * 2, middle - top - 2, [6, 6, 0, 0]);
+    const lower = new Path2D();
+    lower.moveTo(x - half, middle + 2);
+    lower.lineTo(x + half, middle + 2);
+    lower.quadraticCurveTo(x + half, y - 8, x, y);
+    lower.quadraticCurveTo(x - half, y - 8, x - half, middle + 2);
+    lower.closePath();
+    const isOff = isMarkOff(foe);
+    const halves = [
+      [upper, !isOff && foe.guard === 'high'],
+      [lower, !isOff && foe.guard === 'low'],
+    ];
+    for (const [shape, isLit] of halves) {
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 6;
+      ctx.stroke(shape);
+      ctx.fillStyle = isLit ? '#ffd878' : '#3a291d';
+      if (foe.state === 'broken') ctx.fillStyle = '#a03a26';
+      ctx.fill(shape);
+      ctx.strokeStyle = isLit ? '#fff6d8' : '#8f7a5c';
+      ctx.lineWidth = 2;
+      ctx.stroke(shape);
+    }
   }
   function drawHUD(full) {
     const p = player;
@@ -891,17 +967,21 @@ export const Duel = (() => {
       const h = hints[0];
       const a = Math.min(1, h.t * 4, (h.dur - h.t) * 3);
       ctx.globalAlpha = a;
-      const w = keyText(h.text, W / 2, 153, 24, '#fbe9c2', false) + 60;
+      // in 3D it stands low, as a blade raised high and its glint are seen where the painted fight has it
+      const y = view ? 632 : 153;
+      const w = keyText(h.text, W / 2, y, 24, '#fbe9c2', false) + 60;
       ctx.fillStyle = 'rgba(18,10,6,0.62)';
       ctx.beginPath();
-      ctx.roundRect(W / 2 - w / 2, 128, w, 48, 14);
+      ctx.roundRect(W / 2 - w / 2, y - 25, w, 48, 14);
       ctx.fill();
-      keyText(h.text, W / 2, 153, 24, '#fbe9c2');
+      keyText(h.text, W / 2, y, 24, '#fbe9c2');
       ctx.globalAlpha = 1;
     }
     for (const t of texts) {
       ctx.globalAlpha = 1 - Math.max(0, (t.t - 0.6) / 0.5);
-      text(t.text, t.x, t.y, t.size, t.col, 'center', true, '600');
+      const place = view ? view.toScreen(t.x, t.y) : t;
+      const y = view ? clamp(place.y, 145, H - 140) : place.y; // in 3D, kept clear of the bars and the hint
+      text(t.text, place.x, y, t.size, t.col, 'center', true, '600');
     }
     ctx.globalAlpha = 1;
     if (redFlash > 0) {
@@ -913,9 +993,15 @@ export const Duel = (() => {
     const fight = curFight;
     const k = sceneT;
     const a = k < 0.3 ? k / 0.3 : k > 2.0 ? Math.max(0, 1 - (k - 2.0) / 0.4) : 1;
+    ctx.save();
     ctx.globalAlpha = a;
-    ctx.fillStyle = 'rgba(12,7,4,0.55)';
-    ctx.fillRect(0, 250, W, 200);
+    if (view) {
+      darkenEdge(H, 440, 0.8);
+      ctx.translate(0, 235); // below the fighters, who are seen above it
+    } else {
+      ctx.fillStyle = 'rgba(12,7,4,0.55)';
+      ctx.fillRect(0, 250, W, 200);
+    }
     text(
       fight.num ? `Duel ${fight.num}` : fight.kicker || '',
       W / 2,
@@ -935,11 +1021,30 @@ export const Duel = (() => {
       'center',
       true,
     );
-    ctx.globalAlpha = 1;
+    ctx.restore();
   }
-  function drawEnd() {
+  // a shadow from an edge of the picture (y = 0 or H) that fades out at `to`, for words to stand on
+  function darkenEdge(edge, to, strength) {
+    const fade = ctx.createLinearGradient(0, edge, 0, to);
+    fade.addColorStop(0, `rgba(12,7,4,${strength})`);
+    fade.addColorStop(0.6, `rgba(12,7,4,${strength * 0.75})`);
+    fade.addColorStop(1, 'rgba(12,7,4,0)');
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, Math.min(edge, to), W, Math.abs(to - edge));
+  }
+  function darkenForEnd() {
+    if (view) {
+      const strength = Math.min(0.85, sceneT);
+      darkenEdge(0, 260, strength);
+      darkenEdge(H, 470, strength);
+      return;
+    }
     ctx.fillStyle = `rgba(12,7,4,${Math.min(0.6, sceneT)})`;
     ctx.fillRect(0, 0, W, H);
+  }
+  function drawEnd() {
+    darkenForEnd();
+    const rows = endRows();
     const fight = curFight;
     const statLine = y =>
       text(
@@ -952,40 +1057,41 @@ export const Duel = (() => {
         true,
       );
     if (endInfo.result === 'lose') {
-      text(`${hero.name} falls to one knee`, W / 2, 250, 50, '#f6e2b0', 'center', true, '600');
+      const top = view ? rows.title : 250;
+      text(`${hero.name} falls to one knee`, W / 2, top, 50, '#f6e2b0', 'center', true, '600');
       text(
         'An oath unfinished is still an oath. Rise and try again.',
         W / 2,
-        310,
+        view ? rows.line : 310,
         22,
         '#ecd9b6',
         'center',
         true,
       );
-      statLine(360);
-      text('Enter: try again', W / 2, 560, 22, '#d9a441', 'center', true);
+      statLine(view ? rows.stats : 360);
+      text('Enter: try again', W / 2, view ? 620 : 560, 22, '#d9a441', 'center', true);
       return;
     }
-    text('Victory', W / 2, 200, 60, '#f6e2b0', 'center', true, '600');
-    statLine(270);
+    text('Victory', W / 2, rows.title, 60, '#f6e2b0', 'center', true, '600');
+    statLine(rows.stats);
     if (fight.spar || fight.noMercy) {
       text(
         fight.spar ? fight.sparLine : fight.endLine || 'He lowers his blade. "Enough!"',
         W / 2,
-        400,
+        rows.line,
         22,
         '#ecd9b6',
         'center',
         true,
       );
-      text('Enter: continue', W / 2, 560, 22, '#d9a441', 'center', true);
+      text('Enter: continue', W / 2, rows.next, 22, '#d9a441', 'center', true);
       return;
     }
     if (!endInfo.choice) {
       text(
         fight.kneelLine || `The ${fight.foe.name.toLowerCase()} kneels in the dust, waiting.`,
         W / 2,
-        400,
+        rows.line,
         24,
         '#ecd9b6',
         'center',
@@ -996,11 +1102,12 @@ export const Duel = (() => {
       panel(FINISH.x, FINISH.y, FINISH.w, FINISH.h, 0.7);
       text('F: Finish it', FINISH.x + FINISH.w / 2, FINISH.y + 29, 24, '#f6e8cc', 'center', true);
     } else {
-      text(endInfo.line, W / 2, 420, 22, '#ecd9b6', 'center', true);
-      text('Enter: continue', W / 2, 560, 22, '#d9a441', 'center', true);
+      text(endInfo.line, W / 2, rows.chosen, 22, '#ecd9b6', 'center', true);
+      text('Enter: continue', W / 2, rows.next, 22, '#d9a441', 'center', true);
     }
   }
-  function render() {
+  // the painted fight, for a browser without 3D; in 3D the DuelView shows all of this in its scene
+  function paintFight() {
     ctx.save();
     if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
     ctx.drawImage(backdrop, 0, 0);
@@ -1015,6 +1122,14 @@ export const Duel = (() => {
     drawLeaves(leaves, theme.leaf);
     finishFrame();
     ctx.restore();
+  }
+  function render() {
+    if (view) {
+      view.render();
+      finishFrame();
+    } else {
+      paintFight();
+    }
     if (scene === 'fight') drawHUD(true);
     if (scene === 'intro') drawIntro();
     if (scene === 'end') {
