@@ -54,6 +54,16 @@ export const TEMPLATES = [
     'ისვენებ და ძალით აღსავსე დგები. (+{0} სიცოცხლე)',
   ],
 
+  // ---------- Chapter 5's side games: before the '{0} gold' catch-all below, which would otherwise take them ----------
+  ['A hard bargain! {0} gold', 'მაგრად ივაჭრე! {0} ოქრო'],
+  ['Too cheap: {0} gold', 'ძალიან იაფად: {0} ოქრო'],
+  ['Taken: {0} gold', 'შემოსავალი: {0} ოქრო'],
+  ['{0}: walked away', '{0}: წავიდა'],
+  ['{0}: {1} gold', '{0}: {1} ოქრო'],
+  ['In all, {0} gold for your purse.', 'სულ {0} ოქრო შენი ქისისთვის.'],
+  ['You loaded {0} bales; {1} loaded {2}.', 'შენ {0} ფუთი ჩატვირთე; {1:erg} — {2}.'],
+  ['The quay: {0} paces ahead of him', 'ნავმისადგომამდე მას {0} ნაბიჯი აქვს'],
+
   // ---------- gear, buying and selling ----------
   ['{0} health per perfect parry', '{0} სიცოცხლე ყოველ ზუსტ მოგერიებაზე'],
   ['{0}% parry window', '{0}% მოგერიების დრო'],
@@ -227,6 +237,27 @@ export const TEMPLATES = [
   [
     "Beat the tilt-yard champion of Gulansharo with a stick, in a merchant's coat, and took the tilt-yard's purse. (+{0})",
     'ვაჭრის ქაბაში გამოწყობილმა, ჯოხით აჯობე გულანშაროს ასპარეზის ფალავანს და ასპარეზის ქისა წაიღე. (+{0})',
+  ],
+  [
+    "Kept the caravan's silk stall in the bazaar of Gulansharo, and haggled like a merchant born. (+{0})",
+    'გულანშაროს ბაზარში ქარავნის აბრეშუმის დახლს ჩაუდექი და დაბადებული ვაჭარივით ივაჭრე. (+{0})',
+  ],
+  [
+    'Sold the last bolt of red silk to the palace. (+{0})',
+    'წითელი აბრეშუმის უკანასკნელი თოფი სასახლეს მიჰყიდე. (+{0})',
+  ],
+  [
+    'Found the three bales the sea took from the harbour of Gulansharo, and brought them back. (+{0})',
+    'იპოვე სამი ფუთი, რომელიც ზღვამ გულანშაროს ნავსადგურს წაართვა, და უკან მიიტანე. (+{0})',
+  ],
+  ['{0} of {1} found.', 'ნაპოვნია: {0} / {1}.'],
+  [
+    "Out-loaded the head porter on the quay of Gulansharo, and won the harbourmaster's wager. (+{0})",
+    'გულანშაროს ნავმისადგომზე მეკისრეთა უფროსს ზიდვაში აჯობე და ნავსადგურის უფროსის ნიძლავი მოიგე. (+{0})',
+  ],
+  [
+    'Caught a boy who stole a string of pearls on the roofs of Gulansharo, and gave him to the watch; the pearl-seller paid a reward. (+{0})',
+    'გულანშაროს სახურავებზე დაიჭირე ბიჭი, რომელმაც მარგალიტის მძივი მოიპარა, და მცველებს ჩააბარე; მარგალიტით მოვაჭრემ ჯილდო გადაგიხადა. (+{0})',
   ],
 
   // ---------- Chapter 6 ----------

@@ -327,6 +327,77 @@ Object.assign(LOOK, {
   },
 });
 
+/* The people of the invented errands in the city: the harbourmaster and his porters, a sea captain who buys silk, and
+   the boy who runs over the roofs. Each is a townsman or the cutpurse in other colours. */
+Object.assign(LOOK, {
+  harbourMaster: {
+    ...LOOK.townsman,
+    cloth: '#2a4a6a',
+    clothDark: '#1a3048',
+    trim: '#d9a441',
+    sash: '#d9a441',
+    turban: '#efe0c8',
+    beard: true,
+  },
+  porter: {
+    ...LOOK.townsman,
+    cloth: '#a88a62',
+    clothDark: '#7a6444',
+    trim: '#5a4630',
+    sash: '#7a2a1e',
+    coat: 0.3,
+    hat: 'scarf',
+    scarf: '#c8b088',
+    skin: '#a87048',
+  },
+  headPorter: {
+    ...LOOK.townsman,
+    cloth: '#7a5a3a',
+    clothDark: '#553e28',
+    trim: '#3a2a1c',
+    sash: '#c84a3a',
+    coat: 0.35,
+    hat: 'scarf',
+    scarf: '#c84a3a',
+    skin: '#9a6440',
+    beard: true,
+  },
+  seaCaptain: {
+    ...LOOK.townsman,
+    cloth: '#1e4a7a',
+    clothDark: '#123256',
+    trim: '#efe0c8',
+    sash: '#c84a3a',
+    turban: '#c84a3a',
+    beard: true,
+  },
+  roofThief: lookWithout(
+    {
+      ...LOOK.cutpurse,
+      cloth: '#8a4a2a',
+      clothDark: '#5e321c',
+      scarf: '#e3b85a',
+      coat: 0.25,
+      noSword: true,
+    },
+    'straight',
+    'blade',
+  ),
+});
+
+Object.assign(PORTRAIT, {
+  'The harbourmaster': 'harbourMaster',
+  'The head porter': 'headPorter',
+  'A porter': 'porter',
+  'A spice merchant': 'bmerchant',
+  'A sea captain': 'seaCaptain',
+  'A steward of the palace': 'eunuch',
+  'A poor woman': 'poor',
+  Usam: 'usam',
+  'A pearl-seller': 'lady2',
+  'The boy': 'roofThief',
+});
+
 Object.assign(PORTRAIT, {
   'The gardener': 'gardener',
   Patman: 'patman',
@@ -1137,7 +1208,47 @@ export function makeKajetiTower() {
   return canvas;
 }
 
+/* The sky over the roofs of Gulansharo, for the rooftop chase (rooftops.js): far-off domes and minarets in the haze,
+   and the city's pale haze below them, which shows down the alleys between the roofs drawn over it. With withRoof, a
+   flat roof to stand on across the bottom, for the scene once the thief is caught. */
+export function makeGulanRoofs(withRoof) {
+  const canvas = makeBackdrop(GULAN_THEME, 91);
+  const layer = canvas.getContext('2d');
+  const random = rng(92);
+  const haze = '#d8c8a8';
+  for (let x = 40; x < W; x += 150 + random() * 120) {
+    domeSil(layer, x, 420, 26 + random() * 30, '#cfc2a6', 40 + random() * 60);
+  }
+  layer.fillStyle = '#cfc2a6';
+  layer.fillRect(700, 230, 20, 190);
+  domeSil(layer, 710, 232, 13, '#cfc2a6', 6);
+  layer.fillStyle = haze;
+  layer.fillRect(0, 410, W, H - 410);
+  if (withRoof) {
+    layer.fillStyle = '#f2dcc4';
+    layer.fillRect(0, GROUND - 4, W, H - GROUND + 4);
+    layer.fillStyle = '#d9a441';
+    layer.fillRect(0, GROUND - 10, W, 8);
+    layer.strokeStyle = INK;
+    layer.lineWidth = 2;
+    layer.beginPath();
+    layer.moveTo(0, GROUND - 10);
+    layer.lineTo(W, GROUND - 10);
+    layer.stroke();
+    // a chimney and a few jars, so it reads as a roof
+    layer.fillStyle = '#d8b890';
+    layer.fillRect(1040, GROUND - 90, 60, 82);
+    layer.strokeRect(1040, GROUND - 90, 60, 82);
+    layer.fillStyle = '#b85a3a';
+    ell(layer, 230, GROUND - 26, 16, 20);
+    ell(layer, 262, GROUND - 20, 12, 14);
+  }
+  return canvas;
+}
+
 Object.assign(BG_MAKERS, {
+  gulanRoofs: () => makeGulanRoofs(false),
+  gulanRoofTop: () => makeGulanRoofs(true),
   gulanGarden: () => makeGulanGarden(false),
   gulanGardenDusk: () => makeGulanGarden(true),
   gulanBazaar: () => makeGulanStreet('bazaar'),

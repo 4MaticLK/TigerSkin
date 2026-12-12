@@ -207,6 +207,8 @@ export const FIELD = {
   },
   '4/huntPlain': { scrolls: 2 },
   '4/caravanShore': { camps: [['corsairs', 3]], scrolls: 2, theme: 'sea', bg: 'shore' },
+  // Gulansharo by day: scrolls in the streets and gardens (the city's errands are Chapter 5's own, in its story.js)
+  '5/gulansharo': { scrolls: 3 },
   '6/reedsSummer': { lairs: ['panther', 'lion'], scrolls: 3, theme: 'steppe', bg: 'reeds' },
   '6/pastures': {
     camps: [

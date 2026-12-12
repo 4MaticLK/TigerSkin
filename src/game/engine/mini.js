@@ -626,3 +626,32 @@ export function makeArchery(opts) {
   };
   return game;
 }
+
+/* ---------- the title card and the closing screen, shared by the smaller games ---------- */
+/* The band across the middle that names a game as it begins. t is the seconds since the game began; the band fades in
+   and out over `length` seconds. */
+export function drawMiniIntro(title, sub, t, length = 2.2) {
+  const alpha = Math.min(1, t * 3, (length - t) * 3);
+  if (alpha <= 0) return;
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = 'rgba(12,7,4,0.55)';
+  ctx.fillRect(0, 250, W, 190);
+  text(title, W / 2, 315, 48, '#f6e2b0', 'center', true, '600');
+  text(sub, W / 2, 375, 21, '#ecd9b6', 'center', true);
+  ctx.globalAlpha = 1;
+}
+/* The screen over a finished game: a title, a few lines of what came of it, and the key to go on. t is the seconds
+   since the game ended (the screen darkens over the first of them). */
+export function drawMiniEnd(title, lines, t) {
+  ctx.fillStyle = `rgba(12,7,4,${Math.min(0.6, t)})`;
+  ctx.fillRect(0, 0, W, H);
+  text(title, W / 2, 250, 50, '#f6e2b0', 'center', true, '600');
+  let y = 320;
+  for (const line of lines) {
+    for (const part of wrap(line, 900, 22, true)) {
+      text(part, W / 2, y, 22, '#ecd9b6', 'center', true);
+      y += 32;
+    }
+  }
+  text('Enter: continue', W / 2, Math.max(560, y + 40), 22, '#d9a441', 'center', true);
+}

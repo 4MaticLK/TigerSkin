@@ -46,14 +46,15 @@ last scene calls `Story.nextChapter()`, the next chapter loads.
 
 The engine asks the chapter what to do through these hooks on `CHAPTER`:
 
-| Hook                                      | Answers                                                |
-| ----------------------------------------- | ------------------------------------------------------ |
-| `intro`                                   | the scene that opens the chapter                       |
-| `resume(flags)`                           | where a saved game picks up: `{ region, scene }`       |
-| `populate(flags, add, regionKey)`         | who stands on the map right now (`add(npc)` each one)  |
-| `trigger(flags, regionKey, near, player)` | a scene that should start now, or `null`               |
-| `objective(flags, regionKey)`             | where the gold star points: `{ text, x, y }`           |
-| `side(flags, regionKey)`                  | where the white feather points (optional things to do) |
+| Hook                                           | Answers                                                                                  |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `intro`                                        | the scene that opens the chapter                                                         |
+| `resume(flags)`                                | where a saved game picks up: `{ region, scene }`                                         |
+| `populate(flags, add, regionKey)`              | who stands on the map right now (`add(npc)` each one)                                    |
+| `trigger(flags, regionKey, near, player)`      | a scene that should start now, or `null`                                                 |
+| `objective(flags, regionKey)`                  | where the gold star points: `{ text, x, y }`                                             |
+| `side(flags, regionKey)`                       | where the white feather points (optional things to do)                                   |
+| `renderGround(regionKey, cameraX, cameraY, t)` | optional: draws the chapter's own things on the map's ground (Chapter 5's drifted bales) |
 
 `flags` is the chapter's memory of what has happened (`flags.banditDone`, `flags.herdSeen`...). Scenes set them
 with `Story.flag('name')` and read them with `Story.has('name')`.
@@ -110,8 +111,17 @@ buildings...). `buildRegion` in `world.js` paints it once into layers, and `Worl
 over it every frame. Night regions have guards with a line of sight, for the stealth parts.
 
 `field.js` adds the things to do between story scenes: bandit camps, beast lairs, scrolls of sayings and warm springs
-(`FIELD` lists them per region). `kit.js` holds the gear, the shops and the gear screen. `mini.js` holds the archery
-game. `lang.js` and `src/game/lang/ka/` hold the Georgian translation.
+(`FIELD` lists them per region). `kit.js` holds the gear, the shops and the gear screen. `lang.js` and
+`src/game/lang/ka/` hold the Georgian translation.
+
+## Mini-games
+
+A mini-game is an object with `update(dt)` and `render()` that sets `done` to true when it is over and leaves its
+score in `result`. A scene plays one with `const result = yield mini(game)`. `mini.js` holds the archery of the
+hunts, and two helpers every mini-game can use: `drawMiniIntro` (the title that fades in at the start) and
+`drawMiniEnd` (the closing screen with "Enter: continue"). A game that only one chapter uses lives beside that
+chapter's story: Chapter 5 has `market.js` (haggling at the silk stall), `harbour.js` (the porters' loading race)
+and `rooftops.js` (the chase over the roofs).
 
 ## Names you will see often
 

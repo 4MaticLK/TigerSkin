@@ -1,5 +1,8 @@
 import { drawNestanBoat } from './art.js';
-import { Music, lerp, sfx } from '../../engine/core.js';
+import { drawBale, makeLoading } from './harbour.js';
+import { makeHaggle } from './market.js';
+import { makeRooftops } from './rooftops.js';
+import { Music, ctx, lerp, sfx, star } from '../../engine/core.js';
 import { LOOK } from '../../engine/fighter.js';
 import {
   Chapters,
@@ -17,16 +20,18 @@ import {
   wait,
   walk,
 } from '../../engine/script.js';
-import { Fade, PORTRAIT, Stage } from '../../engine/ui.js';
+import { Fade, PORTRAIT, Stage, Toast } from '../../engine/ui.js';
 import { Kit } from '../../engine/kit.js';
+import { mini } from '../../engine/mini.js';
 import { World } from '../../engine/world.js';
 /* Chapter 5: Gulansharo. Avtandil comes to the city of flowers dressed as a merchant; Patman, the wife of the chief of
    the merchants, takes him in and falls in love with him; he kills the Chachnagir who threatened her house; she tells
    him how Nestan came to her, escaped the king, and was carried off by the Kajis; her sorcerer slave carries letters to
    Kajeti and back; and Avtandil sails to bring the news to Tariel. Follows Rustaveli's stanzas 1028-1302 (Wardrop's
    numbering). The night raid on the Chachnagir's palace is the poem's (1087-1095); its sentries, and the fights if
-   they see you, are invented, as are the cutpurse, the tilt-yard and the verse. All dialogue is original English that
-   paraphrases Rustaveli; it does not quote any translation. */
+   they see you, are invented, as are the cutpurse, the tilt-yard and the verse, the haggling at the silk stall, the
+   harbourmaster's errands (the porters' wager and the drifted bales; harbour.js) and the thief on the roofs
+   (rooftops.js). All dialogue is original English that paraphrases Rustaveli; it does not quote any translation. */
 
 Chapters.define(5, () => {
   /* ---------- regions ---------- */
@@ -2026,6 +2031,395 @@ Chapters.define(5, () => {
     });
   }
 
+  /* ---------- optional: the silk stall, the harbour's errands, the thief on the roofs (invented) ---------- */
+  const STALL = [880, 860]; // Usam, by the caravanserai where the wares were laid out
+  const HARBOUR = [800, 1330]; // the harbourmaster, on the quay below Usen's garden
+  const BAZAAR = [1240, 1080]; // where the thief is seen, the morning after the raid
+  // where the sea has put the three drifted bales ashore, along the sand below the city
+  const BALES = [
+    [180, 1400],
+    [1380, 1405],
+    [1620, 1420],
+  ];
+  const balesFound = () => BALES.filter((bale, i) => Story.has('bale' + i)).length;
+  let roofTries = 0; // chases lost so far: each makes the thief a little slower (rooftops.js)
+
+  // the buyers who come to the silk stall, in turn (market.js explains the numbers)
+  const BUYERS = [
+    {
+      name: 'A spice merchant',
+      look: 'bmerchant',
+      low: 30,
+      top: 54,
+      speed: 0.55,
+      patience: 3,
+      drop: 5,
+      greet:
+        'Silk from Baghdad? Let me feel it. Hm. I have seen better. What do you want for a bolt?',
+      offended: ['For that I could buy the loom!', "You are a thief in a merchant's coat."],
+      sold: 'Done, and you have robbed me. My wife will be pleased.',
+      cheap: 'Done! Done, before you change your mind.',
+      leave: 'Keep your silk. There are other stalls.',
+    },
+    {
+      name: 'A sea captain',
+      look: 'seaCaptain',
+      low: 40,
+      top: 62,
+      speed: 0.7,
+      patience: 2,
+      drop: 6,
+      greet: 'I sail for Basra on the tide. Name a price for the blue, and be quick about it.',
+      offended: ['The tide will not wait for that price, merchant.'],
+      sold: 'A fair price. It will fetch double in Basra.',
+      cheap: 'Ha! I will drink to you in Basra.',
+      leave: 'The tide is turning. Good day.',
+    },
+    {
+      name: 'A steward of the palace',
+      look: 'eunuch',
+      low: 52,
+      top: 82,
+      speed: 0.85,
+      patience: 2,
+      drop: 8,
+      greet: "The palace needs silk for the king's new robes. The gold. Do not try my patience.",
+      offended: ['You forget whose robes this silk will become, merchant.'],
+      sold: 'The king will wear it. Be honoured.',
+      cheap: 'Is that all? The palace thanks you.',
+      leave: 'The palace will buy elsewhere.',
+    },
+  ];
+
+  function* talkUsam() {
+    if (!Story.has('waresDone')) {
+      yield say(
+        'Usam',
+        'Show the wares first, master, and set aside the best for the king. That is the custom here.',
+      );
+      return;
+    }
+    if (Story.has('stallDone')) {
+      yield say('Usam', 'The silk sells well, master; and not a man of us has said a word.');
+      return;
+    }
+    yield say(
+      'Usam',
+      'Master, there are buyers at the stall, and every one of them thinks a merchant from Baghdad is a fool. Will you deal with them yourself? You are the hard bargainer, after all.',
+    );
+    const choice = yield choose('Avtandil', 'A merchant should act like one.', [
+      'Take the stall. (Haggling, optional)',
+      '"Not today, Usam."',
+    ]);
+    if (choice === 1) {
+      yield say('Usam', 'As you say, master. They will keep.');
+      return;
+    }
+    const result = yield mini(
+      makeHaggle({
+        title: 'The Silk Stall',
+        sub: 'Call your price as the needle sweeps. Inside his band he pays it; past it he loses patience.',
+        bg: 'gulanBazaar',
+        sellerLook: 'avtandilMerchant',
+        buyers: BUYERS,
+      }),
+    );
+    yield act(() => {
+      Story.flag('stallDone');
+      const got = result.total > 0 ? Kit.gain({ gold: result.total }) : 'nothing';
+      Story.ledgerAdd(
+        'deed',
+        `Kept the caravan's silk stall in the bazaar of Gulansharo, and haggled like a merchant born. (+${got})`,
+      );
+    });
+    yield* scenePoorWoman();
+  }
+  // the last bolt, and a woman who cannot pay for it ("What you give away is yours", stanza 50)
+  function* scenePoorWoman() {
+    yield say(
+      'A poor woman',
+      "Sir... the last bolt of the red, for my daughter's wedding? I have only this.",
+    );
+    yield narrate(
+      'She holds out a handful of copper: not a tenth of what the steward paid for his.',
+    );
+    const choice = yield choose('Avtandil', 'The last bolt of red silk.', [
+      'Give it to her, and let her keep her copper.',
+      'Keep it for a buyer who can pay.',
+    ]);
+    if (choice === 0) {
+      yield say(
+        'Avtandil',
+        'Take it, mother, and keep your copper too. Let the bride wear it, and be happy.',
+      );
+      yield act(() => {
+        Story.state.maxHp += 10;
+        Story.ledgerAdd(
+          'deed',
+          "Gave the last bolt of red silk to a poor woman for her daughter's wedding, and would not take her copper. (+10 max health)",
+        );
+      });
+      yield say('A poor woman', 'God keep you, merchant. You do not bargain like the others.');
+      return;
+    }
+    yield say('Avtandil', 'I am sorry, mother. It is promised.');
+    yield say(
+      'Usam',
+      "I will sell it to the steward's men this afternoon, master. Twenty-five gold, I should think.",
+    );
+    yield act(() => {
+      const got = Kit.gain({ gold: 25 });
+      Story.ledgerAdd('deed', `Sold the last bolt of red silk to the palace. (+${got})`);
+    });
+  }
+
+  function* talkHarbourmaster() {
+    if (Story.has('portersDone') && Story.has('balesDone')) {
+      yield say(
+        'The harbourmaster',
+        'Gulansharo owes you, merchant. Come back when you are tired of silk; I can always use a man who can count and carry.',
+      );
+      return;
+    }
+    if (!Story.has('harbourMet')) {
+      yield act(() => {
+        Story.flag('harbourMet');
+        BALES.forEach((spot, i) => {
+          const bale = World.npc('bale' + i);
+          if (bale) bale.visible = true;
+        });
+      });
+      yield say(
+        'The harbourmaster',
+        'You are the merchant whose ship came through the corsairs? Then you are lucky, and I need luck. Two things are going wrong on my quay.',
+      );
+      yield say(
+        'The harbourmaster',
+        "My porters stand about boasting, and their head man swears no merchant alive could load a ship as fast as he does. And three bales of silk went over the side of a lighter in last week's wind. The sea has been putting them ashore somewhere along the beach.",
+      );
+      yield say(
+        'The harbourmaster',
+        'Shame my porters, or find my bales, and I will pay you for either.',
+      );
+    }
+    const options = [];
+    if (!Story.has('portersDone')) {
+      options.push({ label: "Take up the porters' wager.", scene: scenePorters });
+    }
+    if (!Story.has('balesDone')) {
+      if (balesFound() === BALES.length) {
+        options.push({ label: 'Hand over the three bales.', scene: sceneBalesBack });
+      } else {
+        options.push({ label: 'Ask about the drifted bales.', scene: sceneBalesWhere });
+      }
+    }
+    options.push({ label: '"Another time."', scene: null });
+    const choice = yield choose(
+      'Avtandil',
+      'The harbourmaster waits.',
+      options.map(option => option.label),
+    );
+    const scene = options[choice].scene;
+    if (scene) yield* scene();
+  }
+  function* sceneBalesWhere() {
+    yield say(
+      'The harbourmaster',
+      'Look along the sand, east and west of the garden. The sea puts things ashore there, when it is done with them.',
+    );
+  }
+  function* sceneBalesBack() {
+    yield say(
+      'The harbourmaster',
+      'All three! A little salt never hurt good silk. Here is the salvage, as I promised, and two pearls the divers brought me, for luck.',
+    );
+    yield act(() => {
+      Story.flag('balesDone');
+      const got = Kit.gain({ gold: 30, goods: { pearls: 2 } });
+      Story.ledgerAdd(
+        'deed',
+        `Found the three bales the sea took from the harbour of Gulansharo, and brought them back. (+${got})`,
+      );
+    });
+  }
+  // a drifted bale, picked up off the sand
+  function* takeBale(i) {
+    yield act(() => {
+      Story.flag('bale' + i);
+      const npc = World.npc('bale' + i);
+      if (npc) npc.visible = false;
+      sfx('wood');
+      const found = balesFound();
+      Toast.show(
+        'A drifted bale',
+        found < BALES.length
+          ? `${found} of ${BALES.length} found.`
+          : 'All three found. Take them to the harbourmaster.',
+      );
+    });
+  }
+  function* talkHeadPorter() {
+    if (Story.has('portersDone')) {
+      yield say(
+        'The head porter',
+        "Here he is, the merchant with a porter's back! Mind the ropes, sir.",
+      );
+      return;
+    }
+    if (!Story.has('harbourMet')) {
+      yield say(
+        'The head porter',
+        'Out of the way, merchant. Some of us work for a living. Talk to the harbourmaster if you want something.',
+      );
+      return;
+    }
+    yield* scenePorters();
+  }
+  function* scenePorters() {
+    yield say(
+      'The head porter',
+      "A merchant, loading bales? Your hands are softer than your silk. Very well: we heave bales into that ship until the harbourmaster's glass runs out, and the man who loads more wins.",
+    );
+    const result = yield mini(
+      makeLoading({
+        title: "The Porters' Wager",
+        sub: 'Press the keys over the bale, in order, to heave it aboard. Load more than the head porter.',
+        bg: 'gulanGarden',
+        heroLook: 'avtandilMerchant',
+        rivalName: 'The head porter',
+        rivalLook: 'headPorter',
+        time: 25,
+        rivalEvery: [1.5, 1.9],
+      }),
+    );
+    if (!result.won) {
+      yield say(
+        'The head porter',
+        'Ha! Merchants. Come back when your arms have grown, and we will go again.',
+      );
+      return;
+    }
+    yield say(
+      'The head porter',
+      'Well! I take it back, all of it. You heave like a man who has carried worse than silk.',
+    );
+    yield act(() => {
+      Story.flag('portersDone');
+      const got = Kit.gain({ gold: 35, goods: { silk: 1 } });
+      Story.ledgerAdd(
+        'deed',
+        `Out-loaded the head porter on the quay of Gulansharo, and won the harbourmaster's wager. (+${got})`,
+      );
+    });
+  }
+
+  // the morning after the raid: a thief takes to the roofs with a pearl-seller's pearls
+  function* sceneThief() {
+    yield act(() => Story.flag('roofsSeen'));
+    yield say('A pearl-seller', 'My pearls! He has my string of pearls! There, on the wall!');
+    yield narrate(
+      'A boy in a yellow scarf goes up a vine like a cat, the pearls in his teeth, and away over the flat roofs toward the harbour.',
+    );
+    yield* sceneChase();
+  }
+  function* talkPearlSeller() {
+    if (Story.has('roofsDone')) {
+      yield say('A pearl-seller', 'Every pearl, sir knight, every one. God bless you.');
+      return;
+    }
+    if (!Story.has('roofsSeen')) {
+      yield say('A pearl-seller', 'Pearls from the bay, sir! The best in Gulansharo.');
+      return;
+    }
+    yield say(
+      'A pearl-seller',
+      'He is still up there, sir, I saw his scarf over by the harbour! Oh, my pearls...',
+    );
+    yield* sceneChase();
+  }
+  function* sceneChase() {
+    const choice = yield choose('Avtandil', 'Up the vine after him?', [
+      'After him! (A chase over the roofs, optional)',
+      'Leave it to the watch.',
+    ]);
+    if (choice === 1) {
+      yield say('A pearl-seller', 'The watch is asleep in the sun! Oh, my pearls...');
+      return;
+    }
+    const result = yield mini(
+      makeRooftops({
+        title: 'Over the Roofs',
+        sub: 'Jump the gaps and the jars with Space, slide under the washing with S. Catch him before the quay.',
+        bg: 'gulanRoofs',
+        heroLook: 'avtandil',
+        thiefName: 'The boy',
+        thiefLook: 'roofThief',
+        seed: 517,
+        tries: roofTries,
+      }),
+    );
+    roofTries++;
+    if (!result.caught) {
+      yield narrate(
+        'He is gone over the roofs. The pearl-seller is still wailing in the bazaar; ask her, and you may yet pick up his trail.',
+      );
+      return;
+    }
+    yield* sceneCaught();
+  }
+  function* sceneCaught() {
+    yield act(() => Story.flag('roofsDone'));
+    yield fade(1, 0.5);
+    yield act(() => {
+      Stage.open('gulanRoofTop', [
+        { id: 'avt', name: 'Avtandil', look: 'avtandil', x: 540, facing: 1 },
+        { id: 'boy', name: 'The boy', look: 'roofThief', x: 760, facing: -1, scale: 0.86 },
+      ]);
+    });
+    yield fade(0, 0.5);
+    yield say('The boy', 'Let go! Let go, I will give them back! Here, take them, take them!');
+    yield narrate('He is perhaps twelve, all ribs and elbows, and he has not eaten today.');
+    yield say('Avtandil', 'Why steal pearls, when you cannot eat them?');
+    yield say(
+      'The boy',
+      'To sell to the sailors at the harbour. They do not ask where things come from. My mother is sick, sir.',
+    );
+    const choice = yield choose('Avtandil', 'The pearls are in your hand.', [
+      'Give him gold for bread, and let him go.',
+      'Take him down to the city watch.',
+    ]);
+    if (choice === 0) {
+      yield say(
+        'Avtandil',
+        'Here. Buy bread, and whatever your mother needs. And stay off the roofs: the next man may not be so kind.',
+      );
+      yield say('The boy', '...God keep you, sir!');
+      yield act(() => {
+        Story.state.maxHp += 10;
+        Story.ledgerAdd(
+          'deed',
+          'Caught a boy who stole a string of pearls, gave them back to the pearl-seller, and let him go with gold for bread. (+10 max health)',
+        );
+      });
+    } else {
+      yield say('Avtandil', 'You will tell your story to the watch, not to me.');
+      yield act(() => {
+        const got = Kit.gain({ gold: 40 });
+        Story.ledgerAdd(
+          'deed',
+          `Caught a boy who stole a string of pearls on the roofs of Gulansharo, and gave him to the watch; the pearl-seller paid a reward. (+${got})`,
+        );
+      });
+    }
+    yield fade(1, 0.5);
+    yield act(() => Stage.close());
+    yield fade(0, 0.5);
+    yield say(
+      'A pearl-seller',
+      'My pearls! Every one! Bless you, sir knight. And they said you were a merchant!',
+    );
+  }
+
   /* ---------- chapter hooks ---------- */
   const SENTRIES = [
     // the Chachnagir's own men: they fight if they see you
@@ -2177,17 +2571,58 @@ Chapters.define(5, () => {
           id: 'usam',
           name: 'Usam',
           look: 'usam',
-          x: 880,
-          y: 860,
+          x: STALL[0],
+          y: STALL[1],
           ang: Math.PI,
-          talk: function* () {
-            yield say(
-              'Usam',
-              flags.waresDone
-                ? 'The silk sells well, master; and not a man of us has said a word.'
-                : 'Show the wares first, master, and set aside the best for the king. That is the custom here.',
-            );
-          },
+          talk: talkUsam,
+        });
+        // the quay: the harbourmaster, his porters, and the bales the sea put ashore
+        add({
+          id: 'harbourmaster',
+          name: 'The harbourmaster',
+          look: 'harbourMaster',
+          x: HARBOUR[0],
+          y: HARBOUR[1],
+          ang: Math.PI,
+          talk: talkHarbourmaster,
+        });
+        add({
+          id: 'headPorter',
+          name: 'The head porter',
+          look: 'headPorter',
+          x: HARBOUR[0] + 150,
+          y: HARBOUR[1] + 20,
+          ang: Math.PI,
+          talk: talkHeadPorter,
+        });
+        [
+          [HARBOUR[0] + 90, HARBOUR[1] + 50],
+          [HARBOUR[0] + 210, HARBOUR[1] - 20],
+        ].forEach(([x, y], i) =>
+          add({
+            id: 'porter' + i,
+            name: 'A porter',
+            look: 'porter',
+            x,
+            y,
+            ang: Math.PI / 2,
+            ghost: true,
+          }),
+        );
+        // the bales are there from the start, but can be found only once the harbourmaster has asked (talkHarbourmaster)
+        BALES.forEach(([x, y], i) => {
+          if (flags['bale' + i]) return;
+          add({
+            id: 'bale' + i,
+            name: 'A drifted bale',
+            spot: true,
+            visible: !!flags.harbourMet,
+            x,
+            y,
+            reach: 70,
+            prompt: 'Take up the drifted bale',
+            talk: () => takeBale(i),
+          });
         });
         add({
           id: 'gateA',
@@ -2376,6 +2811,15 @@ Chapters.define(5, () => {
             );
           },
         });
+        add({
+          id: 'pearlSeller',
+          name: 'A pearl-seller',
+          look: 'lady2',
+          x: BAZAAR[0] - 40,
+          y: BAZAAR[1] + 30,
+          ang: Math.PI,
+          talk: talkPearlSeller,
+        });
         [
           ['A townswoman', 'He was a knight all along! I said so. Did I not say so?'],
           [
@@ -2464,6 +2908,9 @@ Chapters.define(5, () => {
         if (flags.doorDone && near(DOORS.patman[0], DOORS.patman[1] + 10, 70)) return sceneReport;
       } else if (key === 'gulanMorning') {
         if (!flags.mealDone && near(DOORS.patman[0], DOORS.patman[1], 70)) return sceneMeal;
+        if (flags.mealDone && !flags.roofsSeen && near(BAZAAR[0], BAZAAR[1], 200)) {
+          return sceneThief;
+        }
         if (flags.mealDone && !flags.revealed && near(DOORS.serai[0], DOORS.serai[1], 70)) {
           return sceneReveal;
         }
@@ -2538,11 +2985,38 @@ Chapters.define(5, () => {
       return null;
     },
     side(flags, k) {
+      if (k === 'gulanMorning') {
+        if (flags.mealDone && !flags.roofsDone) {
+          return { text: 'Optional: a cry from the bazaar', x: BAZAAR[0], y: BAZAAR[1] };
+        }
+        return null;
+      }
       if (k !== 'gulansharo' || !flags.waresDone) return null;
-      if (!flags.cutpurseDone) return { text: 'Optional: the bazaar', x: 1240, y: 1080 };
+      if (!flags.stallDone) return { text: 'Optional: the silk stall', x: STALL[0], y: STALL[1] };
+      if (!flags.cutpurseDone) return { text: 'Optional: the bazaar', x: BAZAAR[0], y: BAZAAR[1] };
       if (!flags.tiltDone) return { text: 'Optional: the tilt-yard', x: 350, y: 430 };
+      if (!flags.portersDone || !flags.balesDone) {
+        // once the harbourmaster has asked, the feather points to the next bale still on the sand
+        const bale = BALES.findIndex((spot, i) => !flags['bale' + i]);
+        if (flags.harbourMet && !flags.balesDone && bale >= 0 && flags.portersDone) {
+          return { text: 'Optional: a drifted bale', x: BALES[bale][0], y: BALES[bale][1] };
+        }
+        return { text: 'Optional: the harbour', x: HARBOUR[0], y: HARBOUR[1] };
+      }
       if (!flags.verseDone) return { text: 'Optional: sing by the sea', x: 1150, y: 1390 };
       return null;
+    },
+    // the drifted bales on the sand, with a glint so the eye finds them (populate puts a spot on each to take it up)
+    renderGround(key, cameraX, cameraY, t) {
+      if (key !== 'gulansharo' || !Story.has('harbourMet')) return;
+      BALES.forEach(([x, y], i) => {
+        if (Story.has('bale' + i)) return;
+        drawBale(x - cameraX, y - cameraY, 0.8, 0.3);
+        const shine = 0.5 + 0.5 * Math.sin(t * 3 + i);
+        ctx.globalAlpha = shine;
+        star(x - cameraX + 14, y - cameraY - 14, 7, '#fff4c8', t);
+        ctx.globalAlpha = 1;
+      });
     },
   };
 

@@ -1612,6 +1612,8 @@ export const World = {
     ctx.drawImage(region.ground, cx, cy, W, H, 0, 0, W, H);
     for (const fire of region.fires) drawFire(fire.x - cx, fire.y - cy + 8, this.t, 0.55);
     Field.renderGround(cx, cy);
+    // a chapter may draw things of its own on the ground (Chapter 5's drifted bales)
+    if (CHAPTER.renderGround) CHAPTER.renderGround(World.key, cx, cy, this.t);
     for (const light of region.lights) {
       if (!region.fires.some(fire => fire.x === light.x && fire.y === light.y)) {
         ctx.fillStyle = '#ffd98a';

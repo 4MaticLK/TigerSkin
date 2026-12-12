@@ -53,7 +53,17 @@ const StoryRun = (() => {
         if (Mini.cur && !Mini.cur.done) {
           log.push('[mini-game]');
           if (Fade.target >= 0.5) errors.push('mini-game plays under a black screen');
-          Mini.cur.result = { hits: 2, shots: 3, rival: 1, tries: 2 };
+          // a middling score that every game reads: the hunts (hits), Chapter 5's stall (total), wager (won) and chase (caught)
+          Mini.cur.result = {
+            hits: 2,
+            shots: 3,
+            rival: 1,
+            tries: 2,
+            total: 100,
+            sales: [],
+            won: true,
+            caught: true,
+          };
           Mini.cur.done = true;
         }
         if (Dialog.cur && !Dialog.cur.done) {
