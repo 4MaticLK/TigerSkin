@@ -4,7 +4,10 @@
 import { bladeInHand, bowParts, sabreParts } from './blades.js';
 import { skirtParts, torsoParts } from './costume.js';
 import { capeParts, veilParts } from './drapes.js';
+import { armourParts } from './armour.js';
+import { embroideryParts } from './embroidery.js';
 import { faceParts } from './faces.js';
+import { fleeceParts } from './fleece.js';
 import { hatParts } from './hats.js';
 import { necklaceParts } from './jewels.js';
 import { armParts, legParts } from './limbs.js';
@@ -12,7 +15,7 @@ import { mantleParts } from './mantle.js';
 import { peltParts } from './pelt.js';
 import { BIND, EYES, FACE_CENTRE, PERSON_BONES, placedAt } from './personBones.js';
 import { bakeSkinned, ramp } from './rig.js';
-import { wildHairParts } from './wildHair.js';
+import { wavyHairParts, wildHairParts } from './wildHair.js';
 
 export const PERSON_BONE_NAMES = Object.keys(PERSON_BONES);
 
@@ -64,6 +67,9 @@ function dress(look, { riding, bow, armed }) {
     ...peltParts(look),
     ...mantleParts(look),
     ...necklaceParts(look),
+    ...embroideryParts(look),
+    ...armourParts(look),
+    ...fleeceParts(look),
   ];
   if (!look.noSword) parts.push(...sabreParts(look, isDrawn));
   if (bow) parts.push(...bowParts());
@@ -85,7 +91,12 @@ function headParts(look) {
     const share = ramp(centreY - 0.1, centreY - 0.24, y);
     return { head: 1 - share, chest: share };
   };
-  return [...faceParts(look), ...wildHairParts(look), ...hatParts(look)].map(part => {
+  return [
+    ...faceParts(look),
+    ...wildHairParts(look),
+    ...wavyHairParts(look),
+    ...hatParts(look),
+  ].map(part => {
     const offset = part.onEyes ? [EYES[0], EYES[1], 0] : [0, 0, 0];
     const [atX, atY, atZ] = part.at || [0, 0, 0];
     const placed = {

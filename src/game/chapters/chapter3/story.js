@@ -647,7 +647,7 @@ Chapters.define(3, () => {
     yield fade(1, 0.8);
     yield act(() => {
       Stage.open('hall', [
-        { id: 'avt', name: 'Avtandil', look: 'avtandil', x: 330, facing: 1 },
+        { id: 'avt', name: 'Avtandil', look: 'avtandilCourt', x: 330, facing: 1 },
         { id: 'ros', name: 'King Rostevan', look: 'rostevan', x: 760, facing: -1 },
         { id: 'tin', name: 'Tinatin', look: 'tinatin', x: 930, facing: -1 },
         { id: 'lord', name: 'A lord', look: 'magnate', x: 1130, facing: -1 },
@@ -684,7 +684,7 @@ Chapters.define(3, () => {
     yield act(() => {
       Stage.close();
       Stage.open('hall', [
-        { id: 'avt', name: 'Avtandil', look: 'avtandil', x: 380, facing: 1 },
+        { id: 'avt', name: 'Avtandil', look: 'avtandilCourt', x: 380, facing: 1 },
         { id: 'tin', name: 'Tinatin', look: 'tinatin', x: 880, facing: -1 },
       ]);
     });
@@ -769,7 +769,7 @@ Chapters.define(3, () => {
     yield fade(1, 0.8);
     yield act(() => {
       Stage.open('vizierHouse', [
-        { id: 'avt', name: 'Avtandil', look: 'avtandil', x: 380, facing: 1 },
+        { id: 'avt', name: 'Avtandil', look: 'avtandilCourt', x: 380, facing: 1 },
         { id: 'viz', name: 'Vizier Sograt', look: 'vizier', x: 900, facing: -1 },
       ]);
     });
@@ -884,7 +884,7 @@ Chapters.define(3, () => {
     yield act(() => {
       Stage.close();
       Stage.open('vizierHouse', [
-        { id: 'avt', name: 'Avtandil', look: 'avtandil', x: 380, facing: 1 },
+        { id: 'avt', name: 'Avtandil', look: 'avtandilCourt', x: 380, facing: 1 },
         { id: 'viz', name: 'Vizier Sograt', look: 'vizier', x: 760, facing: -1 },
       ]);
       Music.set('court');
@@ -936,7 +936,7 @@ Chapters.define(3, () => {
     yield fade(1, 0.8);
     yield act(() => {
       Stage.open('avtChamber', [
-        { id: 'avt', name: 'Avtandil', look: 'avtandil', x: 420, facing: 1 },
+        { id: 'avt', name: 'Avtandil', look: 'avtandilCourt', x: 420, facing: 1 },
         { id: 'she', name: 'Shermadin', look: 'shermadin', x: 840, facing: -1 },
       ]);
       Music.set('sad');

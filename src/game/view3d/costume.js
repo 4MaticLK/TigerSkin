@@ -30,7 +30,8 @@ function clothOf(look) {
   if (look.spots) return { kind: 'rosettes', color: look.spots };
   if (look.mail) return { kind: 'mail', color: dark };
   if (look.quilt) return { kind: 'quilt', color: dark };
-  const isRich = look.crown || look.coat >= 0.85 || (look.dress && look.longHair);
+  const isRich =
+    look.crown || look.coat >= 0.85 || (look.dress && (look.longHair || look.embroidery));
   if (isRich) return { kind: 'brocade', color: mixColor(look.cloth, look.trim, 0.62) };
   return null;
 }
@@ -48,7 +49,7 @@ function wovenAround(look, isSkirt) {
 }
 
 // the chest bends over the hips at the waist
-const chestOverHips = (x, y) => {
+export const chestOverHips = (x, y) => {
   const share = ramp(HIP - 0.04, HIP + 0.16, y);
   return { chest: share, hips: 1 - share };
 };
@@ -79,7 +80,7 @@ const WOMAN_BODY = [
 ];
 
 // the rows of a table of the body, the chest and shoulders made broader by look.broad (1 for an ordinary man)
-function bodyOf(look) {
+export function bodyOf(look) {
   if (look.dress) return WOMAN_BODY;
   const broad = look.broad || 1;
   return MAN_BODY.map(([up, x, depth, width]) => {
@@ -144,9 +145,12 @@ export function torsoParts(look) {
     body.map(([up, x, depth, width]) => [x, HIP + up, depth, width, up < 0 ? clothDark : cloth]),
     18,
   );
-  // the coat laps over a little to the right of the middle
-  const opening = look.dress ? 0.018 : 0.022;
-  const distance = (x, y, z) => (x > 0 ? Math.abs(z) / opening : 9);
+  // the coat laps over a little to the right of the middle; an embroidered coat has a broad band of gold down it
+  const opening = look.embroidery ? 0.042 : look.dress ? 0.018 : 0.022;
+  const frontEdge = (x, y, z) => (x > 0 ? Math.abs(z) / opening : 9);
+  // embroidery also runs round the shoulders, as a yoke below the collar
+  const yoke = y => (HIP + 0.505 - y) / 0.05;
+  const distance = look.embroidery ? (x, y, z) => Math.min(frontEdge(x, y, z), yoke(y)) : frontEdge;
   const parts = [
     {
       shape: coat,
@@ -165,7 +169,7 @@ export function torsoParts(look) {
       at: [-0.002, HIP + 0.424, side * (look.dress ? 0.146 : 0.166)],
       size: [0.95, 0.84, 1],
       bone: 'chest',
-      weave: wovenAround(look, false),
+      weave: look.embroidery ? embroideredShoulder(look) : wovenAround(look, false),
     });
   }
   if (!look.dress && !look.bareArms) parts.push(...frogging(trim));
@@ -199,6 +203,12 @@ function openNeck(look, body) {
     color: mixColor(look.skin, '#5a2a1a', 0.08),
     bone: 'chest',
   };
+}
+
+// the round of the shoulder thick with gold flowers
+function embroideredShoulder(look) {
+  const place = (x, y, z) => [(x + z) * 1.6, y * 1.6];
+  return { kind: 'brocade', color: look.embroidery, place };
 }
 
 // a standing collar; with the panther's skin a thick roll of its fur lies over the shoulders
@@ -351,11 +361,12 @@ export function skirtParts(look, { riding = false } = {}) {
   const shape = paintBy(roundSheet(placeAt, 10, folds * 5), (x, y, z) => {
     return isFold(Math.atan2(z, x + 0.005)) && y < WAIST - 0.12 ? shadow : cloth;
   });
-  const hemWidth = look.dress ? 0.05 : 0.032;
+  const hemWidth = look.dress || look.embroidery ? 0.05 : 0.032;
+  const frontWidth = look.embroidery ? 0.03 : 0.022;
   const distance = (x, y, z) => {
     const fromHem = (y - hem) / hemWidth;
     if (look.dress || x < 0) return fromHem;
-    return Math.min(fromHem, Math.abs(z) / 0.022);
+    return Math.min(fromHem, Math.abs(z) / frontWidth);
   };
   const drape = { spread: look.dress ? 0.26 : 0.07, floor: riding ? NO_FLOOR : 0.012 };
   return [

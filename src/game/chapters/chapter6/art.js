@@ -9,12 +9,15 @@ import { BG_MAKERS, PORTRAIT } from '../../engine/ui.js';
    Everything here adds to the engine's shared tables (LOOK, PORTRAIT, MOODS, BG_MAKERS). */
 
 /* the armour from the sealed coffer (1344-1346): a chain helmet and a hauberk nothing could dent, and steel-cutting
-   swords. Each wears it over his own colours. */
+   swords. Each wears it over his own colours. The hauberk is mail to the wrists and knees, with a cuirass and shoulder
+   guards of laced steel plates over it (view3d/armour.js), laced in each knight's own colour. */
 export const MAIL = { cloth: '#8a9098', clothDark: '#5e646c', mail: true };
+const deviPlates = lacing => ({ lamellar: { plates: '#a9b0b8', lacing } });
 Object.assign(LOOK, {
   avtandilDevi: {
     ...LOOK.avtandil,
     ...MAIL,
+    ...deviPlates('#8e2b22'),
     trim: '#d9a441',
     coat: 0.45,
     cape: '#d6a12e',
@@ -25,6 +28,7 @@ Object.assign(LOOK, {
   tarielDevi: {
     ...LOOK.tariel,
     ...MAIL,
+    ...deviPlates('#3e2414'),
     trim: '#7a4a1e',
     coat: 0.35,
     bareArms: false,
@@ -34,6 +38,7 @@ Object.assign(LOOK, {
   pridonDevi: {
     ...LOOK.pridon,
     ...MAIL,
+    ...deviPlates('#2e4a7a'),
     trim: '#d0d8e0',
     coat: 0.45,
     cape: '#3a5a8a',
@@ -75,7 +80,8 @@ Object.assign(LOOK, {
     noSword: true,
     horse: '#5a3a22',
   },
-  // the Kajis: men, not demons (1223), banded together; dark iron and oxblood, faces half covered
+  /* the Kajis: men, not demons (1223), banded together; dark iron and oxblood, faces half covered. Their armour is of
+     blackened plates laced with red (view3d/armour.js), and their helms of dark iron */
   kajiGuard: {
     cloth: '#3a3236',
     clothDark: '#241e22',
@@ -91,6 +97,8 @@ Object.assign(LOOK, {
     mask: true,
     blade: '#b8bcc0',
     horse: '#2a2226',
+    lamellar: { plates: '#46444a', lacing: '#8a2a22' },
+    helmCol: '#55545a',
   },
   kajiGuard2: {
     cloth: '#5a2a26',
@@ -106,6 +114,8 @@ Object.assign(LOOK, {
     hat: 'helm',
     beard: true,
     blade: '#b8bcc0',
+    lamellar: { plates: '#46444a', lacing: '#8a2a22' },
+    helmCol: '#55545a',
   },
   kajiKnight: {
     cloth: '#4a4a52',
@@ -122,6 +132,8 @@ Object.assign(LOOK, {
     hat: 'helm',
     moustache: true,
     blade: '#c8ccd0',
+    lamellar: { plates: '#3a383e', lacing: '#c8a040' },
+    helmCol: '#4a494f',
   },
   kajiGateCaptain: {
     cloth: '#2a2a30',
@@ -139,6 +151,8 @@ Object.assign(LOOK, {
     plume: '#7a2a22',
     beard: true,
     blade: '#d8dde2',
+    lamellar: { plates: '#3a383e', lacing: '#c8a040' },
+    helmCol: '#4a494f',
   },
   kajiPassageCaptain: {
     cloth: '#1e1a1e',
@@ -156,6 +170,8 @@ Object.assign(LOOK, {
     plume: '#d9a441',
     beard: true,
     blade: '#e0e4e8',
+    lamellar: { plates: '#3a383e', lacing: '#c8a040' },
+    helmCol: '#4a494f',
   },
 });
 // with his helmet raised: his hair, thrown back, became him well

@@ -237,6 +237,26 @@ export const LOOK = {
     blade: '#d8dde2',
     horse: '#8a5a32',
   },
+  /* Avtandil at Rostevan's court (Chapters 1, 3 and 7), after the player's sketches: a red coat embroidered with gold
+     (view3d/embroidery.js), red trousers and dark boots, and his wavy hair bare. He travels and fights in the saffron
+     coat and turban above, which his gear changes; this is only for the scenes in the palace. */
+  avtandilCourt: {
+    cloth: '#b0262c',
+    clothDark: '#781a1e',
+    trim: '#e3b85a',
+    embroidery: '#e0b04e',
+    leg: '#8e2026',
+    legDark: '#5e151a',
+    skin: '#d9a27a',
+    hair: '#2a1a12',
+    sash: '#3a2418',
+    boots: '#2e1e16',
+    coat: 0.45,
+    wavyHair: true,
+    moustache: true,
+    blade: '#d8dde2',
+    horse: '#8a5a32',
+  },
   shermadin: {
     cloth: '#4f7a3a',
     clothDark: '#355426',
@@ -254,6 +274,8 @@ export const LOOK = {
     blade: '#8a5a2b',
     wood: true,
   },
+  /* the bandits of the roads: a short rough tunic, bare forearms wound with rags, and a sheepskin with the wool out
+     (view3d/fleece.js) that makes them shaggy and broad at a glance; the field's bandits are made from this one */
   bandit: {
     cloth: '#8a6a44',
     clothDark: '#5e472d',
@@ -266,6 +288,10 @@ export const LOOK = {
     blade: '#bfc4c8',
     hat: 'scarf',
     mask: true,
+    coat: -0.25,
+    bareArms: true,
+    wraps: '#9a8a6a',
+    fleece: '#d6c6a0',
   },
   chief: {
     cloth: '#2b1d1d',

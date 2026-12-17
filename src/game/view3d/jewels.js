@@ -1,7 +1,8 @@
 /* Nestan-Darejan's pearls (look.pearls in LOOK: the colour of the pearls): a string of pearls across the brow, over her
    veil, with a drop hanging from every other one, and two long strings on her breast, the longer one with a gold pendant.
    Tinatin wears a gold circlet and ermine instead (hats.js, mantle.js), so the two princesses are told apart at a
-   glance. Everything is placed in the bind pose of personBones.js, facing +x. */
+   glance. Patman's pearls (look.longPearls) are her own: one long string to the waist and a girdle of pearls round it.
+   Everything is placed in the bind pose of personBones.js, facing +x. */
 import * as THREE from 'three';
 import { clamp, lerp } from '../engine/core.js';
 import { hangingFront } from './costume.js';
@@ -62,16 +63,44 @@ const STRINGS = [
   { lowest: 0.36, pendant: false }, // metres above the hips: over the top of the bust
   { lowest: 0.17, pendant: true }, // to above the waist, with a gold pendant
 ];
+const LONG_STRING = { lowest: 0.135, pendant: true }; // Patman's: down to the girdle
+const GIRDLE_UP = 0.1; // metres above the hips: the middle of the belt (costume.js)
+const GIRDLE_REACH = [0.112, 0.146]; // metres from the middle of the body: half its depth and width there, over the belt
 
 export function necklaceParts(look) {
-  if (!look.pearls) return [];
+  if (look.pearls) {
+    const parts = [];
+    for (const string of STRINGS) parts.push(...pearlString(look, look.pearls, string));
+    return parts;
+  }
+  if (look.longPearls) {
+    return [...pearlString(look, look.longPearls, LONG_STRING), ...girdleParts(look.longPearls)];
+  }
+  return [];
+}
+
+// a ring of pearls round the waist, two strings close together
+function girdleParts(color) {
   const parts = [];
-  for (const string of STRINGS) parts.push(...pearlString(look, string));
+  const [depth, width] = GIRDLE_REACH;
+  const count = Math.round((Math.PI * (depth + width)) / (PEARL_RADIUS * 2.1));
+  for (const offset of [-0.007, 0.007]) {
+    for (let i = 0; i < count; i++) {
+      const angle = ((i + (offset > 0 ? 0.5 : 0)) / count) * Math.PI * 2;
+      parts.push({
+        shape: pearl(),
+        color,
+        ink: false,
+        at: [Math.cos(angle) * depth, HIP + GIRDLE_UP + offset, Math.sin(angle) * width],
+        bone: 'chest',
+      });
+    }
+  }
   return parts;
 }
 
 // pearls about a pearl apart along a U from one side of the neck to the other, lying on the body or hanging from it
-function pearlString(look, { lowest, pendant }) {
+function pearlString(look, color, { lowest, pendant }) {
   const pointAt = share => {
     const side = share * 2 - 1; // -1 at the left of the neck, 1 at the right
     const up = lerp(lowest, NECK_UP, Math.abs(side) ** 1.7);
@@ -81,11 +110,11 @@ function pearlString(look, { lowest, pendant }) {
   const parts = [];
   const steps = 200;
   let last = pointAt(0);
-  parts.push(placedPearl(look, last));
+  parts.push(placedPearl(color, last));
   for (let i = 1; i <= steps; i++) {
     const point = pointAt(i / steps);
     if (distance(point, last) < PEARL_RADIUS * 2.1) continue;
-    parts.push(placedPearl(look, point));
+    parts.push(placedPearl(color, point));
     last = point;
   }
   if (pendant) {
@@ -99,7 +128,7 @@ function pearlString(look, { lowest, pendant }) {
     });
     parts.push({
       shape: pearl(0.008),
-      color: look.pearls,
+      color,
       ink: false,
       at: [x + 0.008, y - 0.05, z],
       bone: 'chest',
@@ -108,9 +137,9 @@ function pearlString(look, { lowest, pendant }) {
   return parts;
 }
 
-const placedPearl = (look, at) => ({
+const placedPearl = (color, at) => ({
   shape: pearl(),
-  color: look.pearls,
+  color,
   ink: false,
   at,
   bone: 'chest',

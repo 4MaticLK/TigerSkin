@@ -77,6 +77,7 @@ export function armParts(look, side, { isGripping = false } = {}) {
         if (py < wristY + 0.012) return { ['palm' + name]: 1 };
         return bendsAtElbow(px, py, pz);
       },
+      weave: mailSleeve(look, [x, z]),
     },
   ];
   if (look.bareArms && look.wraps) {
@@ -95,6 +96,16 @@ export function armParts(look, side, { isGripping = false } = {}) {
     parts.push({ ...part, at: [palm[0] + atX, palm[1] + atY, palm[2] + atZ], bone: 'palm' + name });
   }
   return parts;
+}
+
+// a mail shirt has mail sleeves to the wrist, as the hauberks of the time did; around the arm from its own middle
+function mailSleeve(look, [middleX, middleZ]) {
+  if (!look.mail || look.bareArms) return null;
+  return {
+    kind: 'mail',
+    color: mixColor(look.cloth, '#14100e', 0.55),
+    place: (x, y, z) => [Math.atan2(z - middleZ, x - middleX) * 0.052, y],
+  };
 }
 
 /* A relaxed hand hanging from the wrist, palm toward the body: fingers together and a little curled, the thumb in

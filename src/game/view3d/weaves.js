@@ -15,6 +15,7 @@ export const WEAVES = {
   watered: 8, // the ripples of watered steel
   ermine: 9, // white winter fur with the small black tips of the tails sewn in rows
   plait: 10, // a braid of hair: u across it from its middle, v along it
+  lamellar: 11, // small steel plates laced in overlapping rows: v counts down the rows
 };
 
 /* GLSL: the colour of the cloth at a point. base is its own colour, mark the colour of the pattern. Far away, where a
@@ -120,6 +121,21 @@ vec3 plait(vec3 base, vec3 mark, vec2 place) {
   float blur = clamp(fwidth(along) * 2.0 - 0.5, 0.0, 1.0);
   return mix(color, mix(base, mark, 0.25), blur);
 }
+/* Plates 2.4 cm wide and 5.5 cm tall, each row moved half a plate and lying over the top of the row below: lit at the
+   top, darker toward the bottom edge, with dark seams between them and two holes of lacing (mark) in each. */
+vec3 lamellar(vec3 base, vec3 mark, vec2 place) {
+  vec2 grid = place / vec2(0.024, 0.055);
+  grid.x += 0.5 * mod(floor(grid.y), 2.0);
+  vec2 off = fract(grid);
+  vec3 color = mix(base * 1.18, base * 0.72, smoothstep(0.1, 1.0, off.y));
+  float seam = inside(min(off.x, 1.0 - off.x), 0.07);
+  color = mix(color, base * 0.35, max(seam, inside(1.0 - off.y, 0.07)));
+  vec2 hole = vec2(abs(off.x - 0.5) * 2.6, (off.y - 0.3) * 3.2);
+  float lace = inside(length(hole - vec2(0.0, 0.0)), 0.16) + inside(length(hole - vec2(0.0, 1.3)), 0.14);
+  color = mix(color, mark, clamp(lace, 0.0, 1.0));
+  float blur = clamp(fwidth(grid.y) * 2.0 - 0.5, 0.0, 1.0);
+  return mix(color, mix(base * 0.9, mark, 0.15), blur);
+}
 vec3 weaveColor(vec3 base, vec3 mark, vec3 weave) {
   int kind = int(weave.z + 0.5);
   vec3 color = base;
@@ -133,6 +149,7 @@ vec3 weaveColor(vec3 base, vec3 mark, vec3 weave) {
   else if (kind == 8) color = watered(base, mark, weave.xy);
   else if (kind == 9) color = ermine(base, mark, weave.xy);
   else if (kind == 10) color = plait(base, mark, weave.xy);
+  else if (kind == 11) color = lamellar(base, mark, weave.xy);
   return color;
 }
 // the bordered edge of a coat or a veil: border.w is the distance from the edge, 1 at the width of the border
