@@ -9,12 +9,15 @@ import { BG_MAKERS, PORTRAIT } from '../../engine/ui.js';
    Everything here adds to the engine's shared tables (LOOK, PORTRAIT, MOODS, BG_MAKERS). */
 
 /* the armour from the sealed coffer (1344-1346): a chain helmet and a hauberk nothing could dent, and steel-cutting
-   swords. Each wears it over his own colours. */
+   swords. Each wears it over his own colours. The hauberk is mail to the wrists and knees, with a cuirass and shoulder
+   guards of laced steel plates over it (view3d/armour.js), laced in each knight's own colour. */
 export const MAIL = { cloth: '#8a9098', clothDark: '#5e646c', mail: true };
+const deviPlates = lacing => ({ lamellar: { plates: '#a9b0b8', lacing } });
 Object.assign(LOOK, {
   avtandilDevi: {
     ...LOOK.avtandil,
     ...MAIL,
+    ...deviPlates('#8e2b22'),
     trim: '#d9a441',
     coat: 0.45,
     cape: '#d6a12e',
@@ -25,6 +28,7 @@ Object.assign(LOOK, {
   tarielDevi: {
     ...LOOK.tariel,
     ...MAIL,
+    ...deviPlates('#3e2414'),
     trim: '#7a4a1e',
     coat: 0.35,
     bareArms: false,
@@ -34,6 +38,7 @@ Object.assign(LOOK, {
   pridonDevi: {
     ...LOOK.pridon,
     ...MAIL,
+    ...deviPlates('#2e4a7a'),
     trim: '#d0d8e0',
     coat: 0.45,
     cape: '#3a5a8a',

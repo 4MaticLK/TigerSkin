@@ -49,7 +49,7 @@ function wovenAround(look, isSkirt) {
 }
 
 // the chest bends over the hips at the waist
-const chestOverHips = (x, y) => {
+export const chestOverHips = (x, y) => {
   const share = ramp(HIP - 0.04, HIP + 0.16, y);
   return { chest: share, hips: 1 - share };
 };
@@ -80,7 +80,7 @@ const WOMAN_BODY = [
 ];
 
 // the rows of a table of the body, the chest and shoulders made broader by look.broad (1 for an ordinary man)
-function bodyOf(look) {
+export function bodyOf(look) {
   if (look.dress) return WOMAN_BODY;
   const broad = look.broad || 1;
   return MAN_BODY.map(([up, x, depth, width]) => {

@@ -79,7 +79,8 @@ const HATS = {
       },
     ];
   },
-  // a pointed steel helm with a gilt band, and mail hanging over the neck and shoulders
+  /* a pointed steel helm of four riveted plates, with a gilt band, a bar down over the nose, and mail hanging over the
+     neck and shoulders */
   helm(look) {
     const steel = look.helmCol || '#9aa2a8';
     // only the upper half of a ball, down to the gilt band: the rest would cover the eyes
@@ -101,6 +102,14 @@ const HATS = {
       { shape: new THREE.ConeGeometry(0.085, 0.17, 14), color: steel, at: [-0.012, 0.2, 0] },
       { shape: ball(0.012, 6, 4), color: GOLD, at: [-0.012, 0.29, 0] },
       headBand(0.122, 0.013, 0.04, GOLD),
+      ...helmRibs(steel),
+      ...rivets(0.128, 0.04, 14),
+      {
+        shape: new THREE.BoxGeometry(0.008, 0.075, 0.016),
+        color: steel,
+        at: [0.124, 0.004, 0],
+        turn: [0, 0, 0.12],
+      },
       {
         shape: aventail,
         color: mixColor(steel, '#3a3d42', 0.4),
@@ -165,6 +174,49 @@ const HATS = {
   // the veil itself falls from the crown to the waist: drapes.js makes it
   veil: () => [],
 };
+
+/* The edges of the helm's four plates: a strip of darker steel from the band up the dome and along the cone to its
+   point, in front, behind and at each side. The cone rises from 0.115 to 0.285 above the middle of the head. */
+const CONE_LEAN = Math.atan(0.085 / 0.17); // radians: the slope of the cone's side from upright
+
+function helmRibs(steel) {
+  const dark = mixColor(steel, '#2a2c30', 0.45);
+  const parts = [];
+  for (let i = 0; i < 4; i++) {
+    const angle = (i / 4) * Math.PI * 2;
+    const across = [Math.cos(angle), Math.sin(angle)];
+    // up the cone, leaning in toward its point (the tilt is made about z, then turned round to its side)
+    parts.push({
+      shape: new THREE.BoxGeometry(0.008, 0.18, 0.016),
+      color: dark,
+      at: [-0.012 + across[0] * 0.047, 0.195, across[1] * 0.047],
+      turn: [0, -angle, CONE_LEAN],
+    });
+    // and over the dome below it, which is a ball of 0.124 round 0.045 above the middle of the head
+    parts.push({
+      shape: new THREE.BoxGeometry(0.008, 0.07, 0.016),
+      color: dark,
+      at: [-0.008 + across[0] * 0.119, 0.082, across[1] * 0.119],
+      turn: [0, -angle, 0.33],
+    });
+  }
+  return parts;
+}
+
+// round heads of rivets set in a ring: radius and height in metres from the middle of the head
+function rivets(radius, height, count) {
+  const parts = [];
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2;
+    parts.push({
+      shape: ball(0.0055, 6, 4),
+      color: '#d8c890',
+      at: [-0.008 + Math.cos(angle) * radius, height, Math.sin(angle) * radius],
+      ink: false,
+    });
+  }
+  return parts;
+}
 
 // a feather pinned at the front of the hat, rising and curling back
 function plumeParts(look) {
