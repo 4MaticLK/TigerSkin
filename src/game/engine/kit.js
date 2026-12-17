@@ -1568,7 +1568,8 @@ export const KitUI = {
     const enterAction =
       page === 'Buy' ? 'buy (or wear)' : page === 'Sell' ? 'sell one' : 'pay the smith';
     text(
-      hintLine(`A / D  page      W / S  choose      Enter  ${enterAction}      Esc  leave`),
+      // three pieces joined, not one template string: the Georgian tables translate each piece by its own text
+      hintLine('A / D  page      W / S  choose      Enter  ' + enterAction + '      Esc  leave'),
       W / 2,
       656,
       16,

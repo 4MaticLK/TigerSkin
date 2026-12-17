@@ -35,6 +35,8 @@ npm run build     # the finished site goes in dist/
 npm run preview   # serve dist/ to check the build
 npm run format    # format every file (Prettier)
 npm run lint      # check for mistakes and style (ESLint)
+npm test          # play all seven chapters headlessly in Chrome, then the duel and sneaking bots
+npm run build:share  # one HTML file that opens offline, zipped in dist-share/ to send to friends (Windows)
 ```
 
 Every push to `main` builds the game and publishes it to GitHub Pages (`.github/workflows/deploy.yml`).
@@ -60,11 +62,13 @@ docs/code-guide.md         a map of the code for new readers
 CLAUDE.md                  the style rules the code follows
 ```
 
-The game itself draws everything in code on one `<canvas>`: there are no image or sound files. Maps, scenes, fights and mini-games are drawn in 3D with [three.js](https://threejs.org), also from shapes made in code; a browser without WebGL gets the older painted version. React owns the page and the canvas's life: `GameCanvas` mounts the canvas and starts the loop, and stops it when it unmounts.
+The game itself draws everything in code on one `<canvas>`: there are no image or sound files, and the sound effects are made in code too (`sfx.js`). Maps, scenes, fights and mini-games are drawn in 3D with [three.js](https://threejs.org), also from shapes made in code; a browser without WebGL gets the older painted version. React owns the page and the canvas's life: `GameCanvas` mounts the canvas and starts the loop, and stops it when it unmounts.
 
 ### Test tools
 
 The scripts in `tools/` run in the browser console of the dev server (`npm run dev`), where the engine's names (`Story`, `World`, `DUELS`, `update`...) are readable as globals. Each script's first comment says how to use it. In a built copy only `window.TS` is exposed.
+
+To playtest by hand, follow [docs/playtest-checklist.md](docs/playtest-checklist.md): what to try and what to judge in each chapter.
 
 ## Sources
 

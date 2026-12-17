@@ -223,7 +223,20 @@ over it every frame. Night regions have guards with a line of sight, for the ste
 `field.js` adds the things to do between story scenes: bandit camps, beast lairs, scrolls of sayings and warm springs
 (`FIELD` lists them per region). `worldHud.js` paints the keys, the prompts and the horse's strength over the map.
 `kit.js` holds the gear, the shops and the gear screen. `lang.js` and `src/game/lang/ka/` hold the Georgian
-translation.
+translation. In `field.js`, `place` is built from `reachableCells`, `makeSpotPicker` and `campTest`. The shop's `act`
+in `kit.js` calls `actBuy`, `actSell` or `actSmith`, and `renderShop` and `renderGear` call one small method per row or
+panel. In `paint.js`, `makeBackdrop` is `paintSky`, `paintRidge` and `paintGround`, and `makeHall` is one `paintHall...`
+function per part.
+
+## Sound
+
+`engine/sfx.js` makes every sound effect from noise, filters and short tones; there are no sound files. Play one with
+`sfx(name, options)` (also exported from `core.js`), for example `sfx('hoof', { pace, depth })`. Each sound varies a
+little every time. Effects go through their own gain (the "Sound effects" setting, `effectsVolume`) into the master
+volume of `core.js`'s music. M silences both, and `Fade` dips the effects under a black screen.
+`Footsteps.follow(steps, isCreeping)` is called every frame with a running count of steps and sounds a foot each time
+the count passes a whole number. `renderSound(context, destination, name, t, options)` plays any sound into an
+`OfflineAudioContext`, to listen to it without playing the game.
 
 ## Sneaking
 
@@ -256,37 +269,39 @@ sky (one of `SKIES` in `skies.js`), the height of its hills, its kind of ground 
 The 3D picture is drawn on a canvas of its own and copied onto the game's canvas, so dialogue, menus and the guiding
 star are painted over it as usual. In a browser without WebGL the region is simply the top-down map again.
 
-| File                                               | Holds                                                                                                    |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `view3d.js`                                        | `View3D` (which region is on show) and the stage that keeps figures in step                              |
-| `longJobs.js`                                      | long work cut into steps, done at once or a little in every frame                                        |
-| `riding.js`                                        | the hero's horse: speed, turning, water, hills, getting round trees, the spur                            |
-| `leaping.js`                                       | how a horse leaps over a fallen tree, and how people on foot climb over one                              |
-| `steed.js`                                         | the horse while the hero is off it: getting off and on, and the whistle                                  |
-| `gaits.js`                                         | the table of gaits (walk, trot, canter, gallop): when each foot lands                                    |
-| `walking.js`                                       | the hero on foot: the keys point away from the camera or toward it; Shift creeps                         |
-| `pace.js`                                          | how fast everyone else goes: what share of the map's speeds is kept in 3D, and why                       |
-| `followCamera.js`                                  | the camera's shots (riding, walking, talking, looking at something), kept out of walls                   |
-| `figures.js`, `carried.js`                         | a model for each person, horse, deer and beast in `World`; torches and tears                             |
-| `nightLights.js`, `sightFans.js`                   | the lamp light of the night regions; what each guard can see, drawn on the ground                        |
-| `fieldLife.js`, `fieldProps.js`                    | camps and their smoke, dens, merchants' coins, fallen trees, a chapter's `groundItems`                   |
-| `screenMarks.js`                                   | marks painted over the picture: alarm rings, glints, the lamp of a guard out of view                     |
-| `people.js`, `poses3d.js`                          | a person: how he stands, walks, rides, fights and talks                                                  |
-| `paces.js`, `steps.js`                             | the table of paces (stroll, walk, jog, run, creep); legs bent to where the feet are                      |
-| `fighterFigure.js`, `beastFigure.js`               | a fighter of the engine shown as a person or as a lion or panther                                        |
-| `dress.js` and the files it imports                | what people look like, made from the same `LOOK` table as the flat version                               |
-| `pelt.js`, `wildHair.js`                           | Tariel's own: the panther's hide with its head (`pelt` in his look) and his loose hair                   |
-| `mantle.js`, `jewels.js`                           | Tinatin's ermine mantle (`look.mantle`) and Nestan's pearls (`look.pearls`)                              |
-| `hats.js`, `drapes.js`                             | Tinatin's gold circlet (`look.circlet`); Nestan's long veil (`look.veilHem`) and braids (`look.braids`)  |
-| `fourLegged.js`, `horse.js`, `deer.js`             | the horse and the deer                                                                                   |
-| `rig.js`, `figureMaterials.js`, `weaves.js`        | one shape bending on bones; fading, cloth over legs, patterns of cloth (`ermine` and `plait` among them) |
-| `portraits.js`                                     | the speaker beside his words, and the hero on the gear screen                                            |
-| `land.js`, `pads.js`, `farLand.js`                 | the shape of the ground, the level places under buildings, the far country                               |
-| `groundPaint.js`, `townPaint.js`, `groundGrain.js` | the colours of the ground: grass, sand, snow, paved streets                                              |
-| `water.js`, `cliffs.js`, `walls.js`                | rivers and the sea; rock cliffs; city walls, towers and gates                                            |
-| `trees.js`, `treeKinds.js`, `meadow.js`            | where each kind of tree grows, their shapes, grass and flowers                                           |
-| `sky.js`, `mountains.js`, `puffs.js`               | sky, sun, clouds and fog; the horizon; dust, splashes and drifting petals                                |
-| `shapes.js`, `noise.js`, `measure.js`              | helpers: building painted shapes, smooth random numbers, pixels to metres                                |
+| File                                               | Holds                                                                                                                                                                                     |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `view3d.js`                                        | `View3D` (which region is on show) and the stage that keeps figures in step                                                                                                               |
+| `longJobs.js`                                      | long work cut into steps, done at once or a little in every frame                                                                                                                         |
+| `riding.js`                                        | the hero's horse: speed, turning, water, hills, getting round trees, the spur                                                                                                             |
+| `leaping.js`                                       | how a horse leaps over a fallen tree, and how people on foot climb over one                                                                                                               |
+| `steed.js`                                         | the horse while the hero is off it: getting off and on, and the whistle                                                                                                                   |
+| `gaits.js`                                         | the table of gaits (walk, trot, canter, gallop): when each foot lands                                                                                                                     |
+| `walking.js`                                       | the hero on foot: the keys point away from the camera or toward it; Shift creeps                                                                                                          |
+| `pace.js`                                          | how fast everyone else goes: what share of the map's speeds is kept in 3D, and why                                                                                                        |
+| `followCamera.js`                                  | the camera's shots (riding, walking, talking, looking at something), kept out of walls                                                                                                    |
+| `figures.js`, `carried.js`                         | a model for each person, horse, deer and beast in `World`; torches and tears                                                                                                              |
+| `nightLights.js`, `sightFans.js`                   | the lamp light of the night regions; what each guard can see, drawn on the ground                                                                                                         |
+| `fieldLife.js`, `fieldProps.js`                    | camps and their smoke, dens, merchants' coins, fallen trees, a chapter's `groundItems`                                                                                                    |
+| `screenMarks.js`                                   | marks painted over the picture: alarm rings, glints, the lamp of a guard out of view                                                                                                      |
+| `people.js`, `poses3d.js`                          | a person: how he stands, walks, rides, fights and talks                                                                                                                                   |
+| `paces.js`, `steps.js`                             | the table of paces (stroll, walk, jog, run, creep); legs bent to where the feet are                                                                                                       |
+| `fighterFigure.js`, `beastFigure.js`               | a fighter of the engine shown as a person or as a lion or panther                                                                                                                         |
+| `dress.js` and the files it imports                | what people look like, made from the same `LOOK` table as the flat version                                                                                                                |
+| `pelt.js`, `wildHair.js`                           | Tariel's hide (`pelt`) and loose hair (`wildHair`), and the short wavy hair of a bareheaded lord (`look.wavyHair`)                                                                        |
+| `armour.js`                                        | lamellar plates over a mail coat: a cuirass and shoulder guards (`look.lamellar: { plates, lacing }`); mail sleeves come from `look.mail` in `limbs.js`                                   |
+| `embroidery.js`, `fleece.js`                       | the gold embroidery of court dress (`look.embroidery`: a yoke, borders, bands on the arms); the bandits' sheepskin (`look.fleece`)                                                        |
+| `mantle.js`, `jewels.js`                           | Tinatin's ermine mantle (`look.mantle`), Nestan's pearls (`look.pearls`), Patman's long string and pearl girdle (`look.longPearls`)                                                       |
+| `hats.js`, `drapes.js`                             | Tinatin's gold circlet (`look.circlet`); the Khatavians' felt `kalpak` (`capCol`, `fur`), `look.headWrap`, `look.helmCol`; Nestan's long veil (`look.veilHem`) and braids (`look.braids`) |
+| `fourLegged.js`, `horse.js`, `deer.js`             | the horse and the deer                                                                                                                                                                    |
+| `rig.js`, `figureMaterials.js`, `weaves.js`        | one shape bending on bones; fading, cloth over legs, patterns of cloth (`ermine` and `plait` among them)                                                                                  |
+| `portraits.js`                                     | the speaker beside his words, and the hero on the gear screen                                                                                                                             |
+| `land.js`, `pads.js`, `farLand.js`                 | the shape of the ground, the level places under buildings, the far country                                                                                                                |
+| `groundPaint.js`, `townPaint.js`, `groundGrain.js` | the colours of the ground: grass, sand, snow, paved streets                                                                                                                               |
+| `water.js`, `cliffs.js`, `walls.js`                | rivers and the sea; rock cliffs; city walls, towers and gates                                                                                                                             |
+| `trees.js`, `treeKinds.js`, `meadow.js`            | where each kind of tree grows, their shapes, grass and flowers                                                                                                                            |
+| `sky.js`, `mountains.js`, `puffs.js`               | sky, sun, clouds and fog; the horizon; dust, splashes and drifting petals                                                                                                                 |
+| `shapes.js`, `noise.js`, `measure.js`              | helpers: building painted shapes, smooth random numbers, pixels to metres                                                                                                                 |
 
 A region takes about a second to build, so it is made by generators (their names end in `InSteps`) that `yield` between
 small pieces of work. `View3D.prepare` starts one early, and `View3D.keepPreparing` gives it a few milliseconds of every
@@ -338,6 +353,11 @@ hunts, and two helpers every mini-game can use: `drawMiniIntro` (the title that 
 chapter's story: Chapter 5 has `market.js` (haggling at the silk stall), `harbour.js` (the porters' loading race)
 and `rooftops.js` (the chase over the roofs).
 
+`makeArchery` only makes the state; `updateArchery` calls small steps (`moveAimMark`, `playerShoots`, `spawnBeasts`,
+`moveBeasts`, `flyArrows`, `rivalShoots`, `checkEnd`). Each beast's look and speed is in `BEAST_TRAITS`. The standoff
+(`standoff.js`) keeps all of a round's state on its `game` object (`hero`, `foe`, `strikeWindow`, `view`...), and
+`advance` and the drawing functions sit at module level.
+
 ## Names you will see often
 
 Most names say what they are. A few stay short because they are used everywhere:
@@ -365,6 +385,20 @@ A test must not write the player's save. It replaces `Story.save` with a functio
 `pauseBackups(true)` (in `saveBackup.js`, or `SaveBackup.pauseBackups(true)` in the console). Starting a chapter takes a
 backup, and without the pause the backups would fill with copies of the real save. A paused run takes no backups at
 all, so `pauseBackups(false)` turns them back on afterwards.
+
+`npm test` (`tools/ci/playthrough.mjs`) plays Chapters 1–7 in a row in headless Chrome, twice (first answers and
+sparing, then second answers and finishing). Then the duel bots fight every duel and the sneaking bot creeps the night
+routes. GitHub runs it on every push, and a failing test stops the deploy.
+
+- The way through each chapter is in `tools/ci/routes.js`, one step per objective. When a chapter's objectives or places
+  change, change its route too, or the test fails with "the route ended before the chapter did".
+- The win rates and sneaking limits are in `tools/ci/limits.js`. When a fight or a guard is made harder or easier on
+  purpose, run `npm test`, read the numbers it prints, and change the limits to match.
+- `npm test` starts its own dev server on port 8790 (`TEST_PORT`) and refuses 8765 and 8770, where the player's saves
+  are. It never saves, and `TEST_SEED` repeats a run exactly.
+- `tools/storyrun.js` takes a `['move', npcId, x, y]` step and a `{ drawEvery: n }` option, which draws a frame every n
+  updates.
+- `docs/playtest-checklist.md` is the list for people: what to try and what to judge in each chapter.
 
 ## Keeping the code readable
 
