@@ -115,7 +115,8 @@ Object.assign(LOOK, {
     plume: null,
     crown: true,
   },
-  avtandilKing: { ...LOOK.avtandil, crown: true, cape: '#d6a12e' },
+  // crowned in the red and gold of Rostevan's court, with his saffron for a cape
+  avtandilKing: { ...LOOK.avtandilCourt, crown: true, cape: '#d6a12e' },
   // a lord in the hills of India who would not bow to the new king (invented; the poem says only that those who
   // disputed their rule were put to the sword, 1570), and his men
   hillLord: {

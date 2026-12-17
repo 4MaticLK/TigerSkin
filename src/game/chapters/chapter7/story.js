@@ -1345,7 +1345,7 @@ Chapters.define(7, () => {
       Stage.open('hall', [
         { id: 'tin', name: 'Tinatin', look: 'tinatin', x: 760, facing: -1 },
         { id: 'ros', name: 'Rostevan', look: 'rostevan', x: 940, facing: -1 },
-        { id: 'avt', name: 'Avtandil', look: 'avtandil', x: 220, facing: 1 },
+        { id: 'avt', name: 'Avtandil', look: 'avtandilCourt', x: 220, facing: 1 },
         { id: 'tar', name: 'Tariel', look: 'tariel', x: 380, facing: 1 },
         { id: 'nes', name: 'Nestan-Darejan', look: 'nestan', x: 480, facing: 1 },
         { id: 'pri', name: 'Pridon', look: 'pridon', x: 100, facing: 1 },

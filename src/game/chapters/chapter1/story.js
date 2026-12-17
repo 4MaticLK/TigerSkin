@@ -850,7 +850,7 @@ Chapters.define(1, () => {
     );
     yield act(() => {
       Stage.open('hall', [
-        { id: 'avt', name: 'Avtandil', look: 'avtandil', x: 430, facing: 1 },
+        { id: 'avt', name: 'Avtandil', look: 'avtandilCourt', x: 430, facing: 1 },
         { id: 'tin', name: 'Tinatin', look: 'tinatin', x: 850, facing: -1 },
       ]);
       Music.set('court');

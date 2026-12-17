@@ -237,6 +237,26 @@ export const LOOK = {
     blade: '#d8dde2',
     horse: '#8a5a32',
   },
+  /* Avtandil at Rostevan's court (Chapters 1, 3 and 7), after the player's sketches: a red coat embroidered with gold
+     (view3d/embroidery.js), red trousers and dark boots, and his wavy hair bare. He travels and fights in the saffron
+     coat and turban above, which his gear changes; this is only for the scenes in the palace. */
+  avtandilCourt: {
+    cloth: '#b0262c',
+    clothDark: '#781a1e',
+    trim: '#e3b85a',
+    embroidery: '#e0b04e',
+    leg: '#8e2026',
+    legDark: '#5e151a',
+    skin: '#d9a27a',
+    hair: '#2a1a12',
+    sash: '#3a2418',
+    boots: '#2e1e16',
+    coat: 0.45,
+    wavyHair: true,
+    moustache: true,
+    blade: '#d8dde2',
+    horse: '#8a5a32',
+  },
   shermadin: {
     cloth: '#4f7a3a',
     clothDark: '#355426',
