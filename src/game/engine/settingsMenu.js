@@ -2,12 +2,13 @@
    player moves between rows with the arrows or W / S, changes a row with Enter, Space, the sideways arrows or A / D,
    and goes back with Esc. The settings themselves are kept by settings.js. */
 import { Music, W, click, ctx, hintLine, inBox, panel, pressed, sfx, text } from './core.js';
+import { Lang } from './lang.js';
 import { refreshEffectsLevel } from './sfx.js';
 import { DIFFICULTIES, Settings, TEXT_SPEEDS } from './settings.js';
 
 const PANEL = { x: 290, y: 110, w: 700, h: 500 };
 const FIRST_ROW_Y = 246; // pixels from the top of the screen to the middle of the first row
-const ROW_HEIGHT = 56;
+const ROW_HEIGHT = 48; // six rows have to fit above the hint line
 const ROW_LEFT = 340; // the highlight behind the chosen row runs from here
 const ROW_WIDTH = 600;
 const LABEL_X = 370;
@@ -58,6 +59,12 @@ const ROWS = [
     valueText: () => labelOf(TEXT_SPEEDS, Settings.get('textSpeed')),
     hint: () => 'How fast the words of the story appear',
     change: step => Settings.cycle('textSpeed', step),
+  },
+  {
+    label: 'Language',
+    valueText: () => Lang.names[Lang.cur],
+    hint: () => 'The G key does this too',
+    change: () => Lang.toggle(), // Lang remembers the choice itself, apart from the save
   },
 ];
 

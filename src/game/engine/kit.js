@@ -165,6 +165,7 @@ export const ITEMS = {
       clothDark: '#4e525a',
       trim: '#b08a3a',
       coat: 0.5,
+      lamellar: { plates: '#7a7e86', lacing: '#b08a3a' }, // steel plates over the mail, drawn by view3d/armour.js
     },
   },
   deviMail: {
