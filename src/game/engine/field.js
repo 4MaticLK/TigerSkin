@@ -295,62 +295,76 @@ export const Mercy = {
 };
 
 /* ---------- where things go ---------- */
-function place(region, plan, seed) {
-  const { spec } = region;
-  const cell = 32;
-  const cols = Math.ceil(region.w / cell);
-  const rows = Math.ceil(region.h / cell);
-  // World.blocked looks at the region and the people of World: lend it this region, with nobody in it
-  const saved = { region: World.region, npcs: World.npcs };
-  World.region = region;
-  World.npcs = [];
-  // the ground a rider can reach from where he comes in
+const PLACE_CELL = 32; // pixels: the size of a square of ground when looking for places
+
+// Every square of the map that a rider can reach from where he comes in, as indices into a cols x rows grid.
+// (World.blocked must already be looking at this region.)
+function reachableCells(region, cols, rows) {
+  const cell = PLACE_CELL;
   const seen = new Uint8Array(cols * rows);
   const open = [];
-  const sx = clamp(Math.floor(spec.spawn[0] / cell), 0, cols - 1);
-  const sy = clamp(Math.floor(spec.spawn[1] / cell), 0, rows - 1);
-  const q = [sx + sy * cols];
-  seen[q[0]] = 1;
-  while (q.length) {
-    const i = q.pop();
-    const x = i % cols;
-    const y = (i / cols) | 0;
-    open.push(i);
+  const startCol = clamp(Math.floor(region.spec.spawn[0] / cell), 0, cols - 1);
+  const startRow = clamp(Math.floor(region.spec.spawn[1] / cell), 0, rows - 1);
+  const todo = [startCol + startRow * cols];
+  seen[todo[0]] = 1;
+  while (todo.length) {
+    const index = todo.pop();
+    const col = index % cols;
+    const row = (index / cols) | 0;
+    open.push(index);
     for (const [dx, dy] of [
       [1, 0],
       [-1, 0],
       [0, 1],
       [0, -1],
     ]) {
-      const nx = x + dx;
-      const ny = y + dy;
-      const j = nx + ny * cols;
-      if (nx < 0 || ny < 0 || nx >= cols || ny >= rows || seen[j]) continue;
-      seen[j] = 1;
-      if (!World.blocked(nx * cell + cell / 2, ny * cell + cell / 2, 18)) q.push(j);
+      const nextCol = col + dx;
+      const nextRow = row + dy;
+      const nextIndex = nextCol + nextRow * cols;
+      if (nextCol < 0 || nextRow < 0 || nextCol >= cols || nextRow >= rows || seen[nextIndex]) {
+        continue;
+      }
+      seen[nextIndex] = 1;
+      if (!World.blocked(nextCol * cell + cell / 2, nextRow * cell + cell / 2, 18)) {
+        todo.push(nextIndex);
+      }
     }
   }
-  const R2 = rng(seed);
-  for (let i = open.length - 1; i > 0; i--) {
-    const j = Math.floor(R2() * (i + 1));
-    [open[i], open[j]] = [open[j], open[i]];
+  return open;
+}
+
+function shuffle(list, random) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
   }
+}
+
+/* Makes the function that finds a free spot among the open squares. pick(room, minGap, extraTest) tries three passes,
+   each with looser distances (k = 1, 0.6, 0.3), and takes the first square that is away from the edge, the entrance,
+   the clearings, the map's props and the spots already taken, and has `room` pixels of free ground around it.
+   extraTest(x, y, k) adds a test of its own. Returns { pick, taken }; `taken` lists the spots handed out. */
+function makeSpotPicker(region, spec, open, cols) {
+  const cell = PLACE_CELL;
   const clears = spec.clear || [];
   const props = (spec.props || []).filter(prop => prop.type !== 'flowers' && prop.type !== 'rock');
   const taken = [];
-  const pathD = (x, y) => Math.min(Infinity, ...(spec.paths || []).map(p => polyDist(x, y, p)));
-  const pick = (room, minGap, tries) => {
+  const pick = (room, minGap, extraTest) => {
     for (let pass = 0; pass < 3; pass++) {
       const k = [1, 0.6, 0.3][pass];
-      for (const i of open) {
-        const x = (i % cols) * cell + cell / 2;
-        const y = ((i / cols) | 0) * cell + cell / 2;
+      for (const index of open) {
+        const x = (index % cols) * cell + cell / 2;
+        const y = ((index / cols) | 0) * cell + cell / 2;
         if (x < 160 || y < 160 || x > region.w - 160 || y > region.h - 160) continue;
         if (Math.hypot(x - spec.spawn[0], y - spec.spawn[1]) < 520 * k) continue;
         if (clears.some(c => Math.hypot(x - c[0], y - c[1]) < (c[2] + 90) * k)) continue;
         if (props.some(prop => Math.hypot(x - prop.x, y - prop.y) < 220 * k)) continue;
-        if (taken.some(t => Math.hypot(x - t.x, y - t.y) < Math.max(minGap, t.gap) * k)) continue;
-        if (tries && !tries(x, y, k)) continue;
+        if (
+          taken.some(spot => Math.hypot(x - spot.x, y - spot.y) < Math.max(minGap, spot.gap) * k)
+        ) {
+          continue;
+        }
+        if (extraTest && !extraTest(x, y, k)) continue;
         if (
           room &&
           [
@@ -362,39 +376,64 @@ function place(region, plan, seed) {
         ) {
           continue;
         }
-        const t = { x, y, gap: minGap };
-        taken.push(t);
-        return t;
+        const spot = { x, y, gap: minGap };
+        taken.push(spot);
+        return spot;
       }
     }
     return null;
   };
+  return { pick, taken };
+}
+
+// How far a point is from the nearest road of the map.
+function distanceToRoads(spec, x, y) {
+  return Math.min(Infinity, ...(spec.paths || []).map(path => polyDist(x, y, path)));
+}
+
+// A camp sits within sight of a road but off it; a hidden camp keeps its distances on every pass, however crowded.
+function campTest(spec, hidden) {
+  const clears = spec.clear || [];
+  return (x, y, k) => {
+    const roadDistance = distanceToRoads(spec, x, y);
+    if (!hidden) return roadDistance > 150 * k && roadDistance < 520 / k;
+    const farFromClearings = clears.every(
+      c => Math.hypot(x - c[0], y - c[1]) > c[2] + HIDDEN.clearing,
+    );
+    return roadDistance > HIDDEN.road && roadDistance < HIDDEN.road + 300 && farFromClearings;
+  };
+}
+
+// Decides where the plan's camps, lairs, springs, scrolls and fallen trees go on a region. The same seed gives the
+// same places, and the order of the picks below matters: later picks take what is left.
+function place(region, plan, seed) {
+  const { spec } = region;
+  const cols = Math.ceil(region.w / PLACE_CELL);
+  const rows = Math.ceil(region.h / PLACE_CELL);
+  // World.blocked looks at the region and the people of World: lend it this region, with nobody in it
+  const saved = { region: World.region, npcs: World.npcs };
+  World.region = region;
+  World.npcs = [];
+  const open = reachableCells(region, cols, rows);
+  shuffle(open, rng(seed));
+  const { pick, taken } = makeSpotPicker(region, spec, open, cols);
   const out = { camps: [], lairs: [], scrolls: [], springs: [], fallenTrees: [], debt: null };
   // camps sit within sight of a road, but off it; beasts lie further out; scrolls and springs anywhere
   for (const camp of plan.camps || []) {
-    const hidden = camp[2] === 'hidden';
-    const t = pick(90, 650, (x, y, k) => {
-      const d = pathD(x, y);
-      if (!hidden) return d > 150 * k && d < 520 / k;
-      // a hidden camp keeps these distances on every pass, however crowded the map
-      const farFromClearings = clears.every(
-        c => Math.hypot(x - c[0], y - c[1]) > c[2] + HIDDEN.clearing,
-      );
-      return d > HIDDEN.road && d < HIDDEN.road + 300 && farFromClearings;
-    });
-    if (t) out.camps.push({ ...t, kind: camp[0], n: camp[1] });
+    const spot = pick(90, 650, campTest(spec, camp[2] === 'hidden'));
+    if (spot) out.camps.push({ ...spot, kind: camp[0], n: camp[1] });
   }
-  for (const b of plan.lairs || []) {
-    const t = pick(60, 600, (x, y, k) => pathD(x, y) > 260 * k);
-    if (t) out.lairs.push({ ...t, beast: b });
+  for (const beast of plan.lairs || []) {
+    const spot = pick(60, 600, (x, y, k) => distanceToRoads(spec, x, y) > 260 * k);
+    if (spot) out.lairs.push({ ...spot, beast });
   }
   for (let i = 0; i < (plan.springs || 0); i++) {
-    const t = pick(70, 500);
-    if (t) out.springs.push(t);
+    const spot = pick(70, 500);
+    if (spot) out.springs.push(spot);
   }
   for (let i = 0; i < (plan.scrolls || 0); i++) {
-    const t = pick(30, 380);
-    if (t) out.scrolls.push(t);
+    const spot = pick(30, 380);
+    if (spot) out.scrolls.push(spot);
   }
   // where a man you once spared waits for you, if one does (picked last, so nothing else moves)
   out.debt = pick(40, 300);
@@ -407,6 +446,54 @@ function place(region, plan, seed) {
     lair.i = i;
   });
   return out;
+}
+
+// a camp on the ground: a trampled ring, bedrolls, a banner on a spear, and the fire (or its ashes once cleared)
+function drawCampGround(camp, x, y, cleared, t) {
+  ctx.fillStyle = 'rgba(90,70,40,0.35)';
+  ell(ctx, x, y, 92, 70);
+  for (let k = 0; k < 3; k++) {
+    const angle = k * 2.1 + camp.i;
+    ctx.save();
+    ctx.translate(x + Math.cos(angle) * 78, y + Math.sin(angle) * 58);
+    ctx.rotate(angle);
+    ctx.fillStyle = ['#6d5a44', '#5a4a62', '#7a3a2a'][k];
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-14, -6, 28, 12, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x + 70, y - 40);
+  ctx.lineTo(x + 66, y - 4);
+  ctx.stroke();
+  if (!cleared) {
+    const wave = Math.sin(t * 4 + camp.i) * 3;
+    ctx.fillStyle = '#8e2b22';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x + 70, y - 40);
+    ctx.quadraticCurveTo(x + 84, y - 40 + wave, x + 96, y - 36 + wave);
+    ctx.lineTo(x + 70, y - 26);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  // the fire (or its ashes)
+  if (!cleared) {
+    drawCampFire(x, y, t);
+  } else {
+    ctx.fillStyle = '#3a3430';
+    ell(ctx, x, y, 14, 10);
+    ctx.fillStyle = '#6a6058';
+    ell(ctx, x - 3, y - 2, 6, 4);
+  }
 }
 
 /* ---------- the field ---------- */
@@ -601,51 +688,7 @@ export const Field = {
       const y = camp.y - cy;
       if (x < -200 || y < -200 || x > W + 200 || y > H + 200) continue;
       const cleared = this.done('camp', camp.i);
-      // a trampled ring, bedrolls, a banner on a spear
-      ctx.fillStyle = 'rgba(90,70,40,0.35)';
-      ell(ctx, x, y, 92, 70);
-      for (let k = 0; k < 3; k++) {
-        const a = k * 2.1 + camp.i;
-        ctx.save();
-        ctx.translate(x + Math.cos(a) * 78, y + Math.sin(a) * 58);
-        ctx.rotate(a);
-        ctx.fillStyle = ['#6d5a44', '#5a4a62', '#7a3a2a'][k];
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.roundRect(-14, -6, 28, 12, 5);
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-      }
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(x + 70, y - 40);
-      ctx.lineTo(x + 66, y - 4);
-      ctx.stroke();
-      if (!cleared) {
-        const wv = Math.sin(t * 4 + camp.i) * 3;
-        ctx.fillStyle = '#8e2b22';
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(x + 70, y - 40);
-        ctx.quadraticCurveTo(x + 84, y - 40 + wv, x + 96, y - 36 + wv);
-        ctx.lineTo(x + 70, y - 26);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      }
-      // the fire (or its ashes)
-      if (!cleared) {
-        drawCampFire(x, y, t);
-      } else {
-        ctx.fillStyle = '#3a3430';
-        ell(ctx, x, y, 14, 10);
-        ctx.fillStyle = '#6a6058';
-        ell(ctx, x - 3, y - 2, 6, 4);
-      }
+      drawCampGround(camp, x, y, cleared, t);
     }
     this.cur.springs.forEach((spring, i) => {
       const x = spring.x - cx;
@@ -1063,6 +1106,87 @@ function alarm(x, y, a) {
   ctx.stroke();
   text(a > 0.6 ? '!' : '?', x, y + 1, 20, a > 0.6 ? '#ff7a5a' : '#ffe2a0', 'center', true, '700');
 }
+// crossed swords
+function drawCampIcon() {
+  for (const side of [-1, 1]) {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-9 * side, 9);
+    ctx.quadraticCurveTo(0, 2, 9 * side, -10);
+    ctx.stroke();
+    ctx.strokeStyle = '#e8ecf0';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.strokeStyle = '#d9a441';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-9 * side + 4 * side, 5);
+    ctx.lineTo(-9 * side - 2 * side, 10);
+    ctx.stroke();
+  }
+}
+
+// a paw: one pad and four toes
+function drawLairIcon() {
+  ctx.fillStyle = '#e8c890';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.ellipse(0, 4, 6.5, 5.5, 0, 0, TAU);
+  ctx.fill();
+  ctx.stroke();
+  for (const [toeX, toeY] of [
+    [-7, -3],
+    [-2.5, -7.5],
+    [2.5, -7.5],
+    [7, -3],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(toeX, toeY, 2.6, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
+// a tilted scroll with a roller at each end
+function drawScrollIcon() {
+  ctx.rotate(-0.4);
+  ctx.fillStyle = '#efe2c0';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(-9, -6, 18, 12, 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#c9a868';
+  for (const rollerX of [-10, 10]) {
+    ctx.beginPath();
+    ctx.ellipse(rollerX, 0, 2.6, 7, 0, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
+// a pool with three jets
+function drawSpringIcon() {
+  ctx.fillStyle = '#5fa8b0';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.ellipse(0, 5, 11, 6, 0, 0, TAU);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#f4f0e8';
+  ctx.lineWidth = 2;
+  for (const jetX of [-5, 0, 5]) {
+    ctx.beginPath();
+    ctx.moveTo(jetX, 0);
+    ctx.quadraticCurveTo(jetX + 3, -5, jetX, -10);
+    ctx.stroke();
+  }
+}
+
 // the tally's little pictures: crossed swords (camp), a paw (lair), a scroll, a spring
 export function icon(kind, x, y, scale) {
   if (kind === 'gold' || kind === 'shop') {
@@ -1073,75 +1197,9 @@ export function icon(kind, x, y, scale) {
   ctx.translate(x, y);
   ctx.scale(scale, scale);
   ctx.lineCap = 'round';
-  if (kind === 'camp') {
-    for (const k of [-1, 1]) {
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(-9 * k, 9);
-      ctx.quadraticCurveTo(0, 2, 9 * k, -10);
-      ctx.stroke();
-      ctx.strokeStyle = '#e8ecf0';
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-      ctx.strokeStyle = '#d9a441';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(-9 * k + 4 * k, 5);
-      ctx.lineTo(-9 * k - 2 * k, 10);
-      ctx.stroke();
-    }
-  } else if (kind === 'lair') {
-    ctx.fillStyle = '#e8c890';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.ellipse(0, 4, 6.5, 5.5, 0, 0, TAU);
-    ctx.fill();
-    ctx.stroke();
-    for (const [px, py] of [
-      [-7, -3],
-      [-2.5, -7.5],
-      [2.5, -7.5],
-      [7, -3],
-    ]) {
-      ctx.beginPath();
-      ctx.arc(px, py, 2.6, 0, TAU);
-      ctx.fill();
-      ctx.stroke();
-    }
-  } else if (kind === 'scroll') {
-    ctx.rotate(-0.4);
-    ctx.fillStyle = '#efe2c0';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.roundRect(-9, -6, 18, 12, 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#c9a868';
-    for (const sx of [-10, 10]) {
-      ctx.beginPath();
-      ctx.ellipse(sx, 0, 2.6, 7, 0, 0, TAU);
-      ctx.fill();
-      ctx.stroke();
-    }
-  } else if (kind === 'spring') {
-    ctx.fillStyle = '#5fa8b0';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.ellipse(0, 5, 11, 6, 0, 0, TAU);
-    ctx.fill();
-    ctx.stroke();
-    ctx.strokeStyle = '#f4f0e8';
-    ctx.lineWidth = 2;
-    for (const sx of [-5, 0, 5]) {
-      ctx.beginPath();
-      ctx.moveTo(sx, 0);
-      ctx.quadraticCurveTo(sx + 3, -5, sx, -10);
-      ctx.stroke();
-    }
-  }
+  if (kind === 'camp') drawCampIcon();
+  else if (kind === 'lair') drawLairIcon();
+  else if (kind === 'scroll') drawScrollIcon();
+  else if (kind === 'spring') drawSpringIcon();
   ctx.restore();
 }
