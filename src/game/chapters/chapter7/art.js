@@ -138,8 +138,8 @@ Object.assign(LOOK, {
     blade: '#e0e4e8',
   },
   hillMan: {
-    cloth: '#6a4a2a',
-    clothDark: '#4a321c',
+    cloth: '#5e5a2a',
+    clothDark: '#403d1c',
     trim: '#2a2226',
     leg: '#3a3028',
     legDark: '#28201a',
@@ -147,10 +147,12 @@ Object.assign(LOOK, {
     hair: '#1a100a',
     sash: '#4a2a3a',
     boots: '#2a1e16',
-    coat: 0.4,
-    hat: 'helm',
+    coat: 0.6,
+    hat: 'turban',
     moustache: true,
     blade: '#b8bcc0',
+    turban: '#d8c8a8',
+    cape: '#3a2a22',
   },
 });
 
