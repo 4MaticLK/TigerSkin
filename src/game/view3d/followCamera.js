@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { clamp, lerp } from '../engine/core.js';
 import { angleBetween, easeRate, smoothstep, toMetres, toPixels } from './measure.js';
-import { GALLOP } from './riding.js';
+import { GALLOP, SURGE } from './riding.js';
 
 const SECONDS_BETWEEN_SHOTS = 1.3;
 const CLEARANCE = 0.9; // metres the camera keeps above the ground
@@ -232,12 +232,13 @@ export class FollowCamera {
 
   rideShot(player, ride, looking) {
     const pace = clamp(ride.speed / GALLOP, 0, 1);
+    const surge = clamp((ride.speed - GALLOP) / (SURGE - GALLOP), 0, 1); // the picture widens when he spurs
     const behind = lerp(6.4, 8.2, pace);
     return {
       anchor: this.pointFrom(player, looking, 0, 0, 2.2),
       position: this.pointFrom(player, looking, -behind, 0, lerp(3.2, 2.75, pace)),
       target: this.pointFrom(player, looking, lerp(5, 8, pace), 0, lerp(1.75, 1.7, pace)),
-      view: lerp(54, 69, pace * pace),
+      view: lerp(54, 69, pace * pace) + surge * 7,
     };
   }
 

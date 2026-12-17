@@ -13,6 +13,7 @@ import {
   focusOn,
   ledger,
   narrate,
+  prepareRegion,
   say,
   shairi,
   stageWalk,
@@ -523,6 +524,7 @@ Chapters.define(4, () => {
       Fade.to(1);
       Music.set('sad');
     });
+    yield prepareRegion('reeds');
     yield card(
       [
         {
@@ -1042,6 +1044,7 @@ Chapters.define(4, () => {
       Stage.close();
       Story.flag('parted');
     });
+    yield prepareRegion('eastShore');
     yield card(
       [
         'Alas, O world! Why do you whirl us round? Whoever trusts you weeps without end. But God does not abandon the man you have forsaken.',
@@ -1112,6 +1115,7 @@ Chapters.define(4, () => {
   }
   function* sceneToPridon() {
     yield fade(1, 1);
+    yield prepareRegion('huntPlain');
     yield card(
       [
         'Whatever strangers he met on the road served him, and came to gaze at him, and could hardly bear to let him go. They gave him guides, and told him whatever he asked.',
@@ -1330,6 +1334,7 @@ Chapters.define(4, () => {
       Stage.close();
       Story.flag('leftPridon');
     });
+    yield prepareRegion('caravanShore');
     yield card(
       [
         'Avtandil went on along the shore with his four slaves, seeking balm for Tariel. "I am far from you," he said to Tinatin. "You alone have the balsam for my wound." The whole world seemed to him as light as straw.',

@@ -171,7 +171,7 @@ const HIGH_CLASP = { right: hand(0.19, 0.19, 0.02, -1.2), left: hand(0.18, 0.165
 export function idleHands(look, seed) {
   if (look.dress) return seed % 3 === 0 ? HIGH_CLASP : CLASPED;
   if (!look.noSword) return seed % 2 ? ON_HILT : {};
-  const ways = look.cape ? [ON_SASH, BEHIND, {}] : [CLASPED, {}, ON_SASH, BEHIND];
+  const ways = look.cape || look.pelt ? [ON_SASH, BEHIND, {}] : [CLASPED, {}, ON_SASH, BEHIND];
   return ways[seed % ways.length];
 }
 

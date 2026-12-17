@@ -1,7 +1,9 @@
-/* Cloth and hair that hang from the shoulders: capes, veils and long hair. They are sheets (sheets.js) carried by three
+/* Cloth and hair that hang from the shoulders: capes, veils, long hair and braids. They are sheets (sheets.js) carried by three
    bones that hang one below the other (cape1 to cape3 in personBones.js), and hangCape moves those bones: they swing
    with the wind and the body, and keep clear of the back and of a leg that is drawn behind. */
+import * as THREE from 'three';
 import { clamp, lerp } from '../engine/core.js';
+import { hangingFront, gownReach } from './costume.js';
 import { BIND, FACE_CENTRE, HIP, SHOULDER } from './personBones.js';
 import { ramp } from './rig.js';
 import { mixColor } from './shapes.js';
@@ -11,7 +13,7 @@ const SHOULDERS = HIP + SHOULDER;
 const CHAIN = ['cape1', 'cape2', 'cape3'];
 
 // which of the three hanging bones carries a point, by its height
-function hangingShares(y) {
+export function hangingShares(y) {
   const toSecond = ramp(BIND.cape2[1] + 0.07, BIND.cape2[1] - 0.07, y);
   const toThird = ramp(BIND.cape3[1] + 0.07, BIND.cape3[1] - 0.07, y);
   return { cape1: 1 - toSecond, cape2: toSecond * (1 - toThird), cape3: toThird };
@@ -41,7 +43,7 @@ export function capeParts(look) {
   };
   const cloth = look.cape;
   const lining = mixColor(cloth, '#1c120c', 0.35);
-  const isFur = look.panther || (look.spots && look.cape === look.cloth);
+  const isFur = look.spots && look.cape === look.cloth;
   const shape = flatSheet(placeAt, 10, 30, 0.01);
   const weigh = (x, y) => {
     const free = ramp(SHOULDERS + 0.01, SHOULDERS - 0.12, y);
@@ -54,7 +56,7 @@ export function capeParts(look) {
   if (isFur) {
     part.weave = {
       kind: 'rosettes',
-      color: look.spots || '#3a2410',
+      color: look.spots,
       place: (x, y, z) => [z * 1.1 + 2, y],
     };
   } else {
@@ -82,17 +84,19 @@ function fallingWeigh(x, y) {
   return { head: 1 - toBack, ...shares };
 }
 
-export function veilParts(look) {
+// riding is true in the saddle, where a long veil (look.veilHem) is only as long as an ordinary one
+export function veilParts(look, { riding = false } = {}) {
   const parts = [];
-  if (look.hat === 'veil') parts.push(veil(look));
+  if (look.hat === 'veil') parts.push(veil(look, riding));
   if (look.longHair) parts.push(...hairFall(look));
   return parts;
 }
 
-function veil(look) {
+function veil(look, riding) {
   const cloth = look.veil || '#f6f0e4';
   const [faceX, faceY] = FACE_CENTRE;
-  const bottom = look.longHair ? 0.72 : 0.78;
+  const waistLength = look.longHair ? 0.72 : 0.78; // metres above the ground: an ordinary veil ends at the waist
+  const bottom = look.veilHem && !riding ? look.veilHem : waistLength;
   const crown = faceY + 0.135;
   const placeAt = (down, across) => {
     const side = across * 2 - 1;
@@ -117,10 +121,14 @@ function veil(look) {
     const deep = lerp(lerp(0.128, 0.12, atNeck), 0.135, atShoulders) + 0.04 * ramp(0.4, 1, fall);
     const angle = Math.PI - side * open;
     const fold = Math.cos(side * Math.PI * 5) * 0.014 * ramp(0.25, 0.7, fall);
+    // a veil longer than the waist falls over the gown, so it widens as the skirt does
+    const gown = y < waistLength ? gownReach(look, y) : { deep: 0, wide: 0 };
+    const clearDeep = Math.max(deep, gown.deep + 0.03);
+    const clearWide = Math.max(wide, gown.wide + 0.03);
     return [
-      lerp(faceX - 0.014, -0.02, atNeck) + Math.cos(angle) * (deep + fold),
+      lerp(faceX - 0.014, -0.02, atNeck) + Math.cos(angle) * (clearDeep + fold),
       y,
-      Math.sin(angle) * (wide + fold),
+      Math.sin(angle) * (clearWide + fold),
     ];
   };
   const shadow = mixColor(cloth, '#5a4a44', 0.22);
@@ -167,7 +175,10 @@ function hairFall(look) {
   // under a veil only the tresses show
   const parts =
     look.hat === 'veil' ? [] : [{ shape: back, color: hair, weigh: fallingWeigh, weave }];
-  for (const side of [-1, 1]) parts.push(tress(look, side, weave));
+  for (const side of [-1, 1]) {
+    if (look.braids) parts.push(...braid(look, side));
+    else parts.push(tress(look, side, weave));
+  }
   return parts;
 }
 
@@ -193,6 +204,63 @@ function tress(look, side, weave) {
     return { head: 1 - toChest, chest: toChest };
   };
   return { shape, color: look.hair, weigh, weave };
+}
+
+/* A long braid in front of each shoulder, down to the hips, plaited in three and tied at the end with a gold band and a
+   tassel (look.braids in LOOK is the colour of the ties). It lies on the chest, over the bust, as a braid would. */
+const BRAID_LENGTH = 0.68; // metres from the temple to the tie
+const BRAID_RADIUS = 0.019; // metres: half the width of the braid at the top
+
+function braid(look, side) {
+  const [faceX, faceY] = FACE_CENTRE;
+  const top = faceY + 0.03;
+  const z = side * 0.082; // metres to the side of the middle: in front of the shoulder
+  // where the middle of the braid lies at a share of its length: behind the cheek, then over the collarbone and chest
+  const middleAt = down => {
+    const y = top - down * BRAID_LENGTH;
+    const byFace = faceX + lerp(0.035, 0.1, ramp(0.25, 0.5, down)) - 0.012 * ramp(0, 0.2, down);
+    const up = clamp(y - HIP, 0, 0.53); // metres above the hips, within the table of the body
+    const onChest = Math.max(byFace, hangingFront(look, up, z) + BRAID_RADIUS);
+    return [lerp(byFace, onChest, ramp(0.3, 0.45, down)), y];
+  };
+  const thickAt = down => BRAID_RADIUS * lerp(1, 0.62, down);
+  const shape = flatSheet(
+    (down, across) => {
+      const around = (across - 0.5) * 2;
+      const [x, y] = middleAt(down);
+      const thick = thickAt(down);
+      return [x + around * thick, y, z + side * (1 - around * around) * thick];
+    },
+    24,
+    6,
+    0.012,
+  );
+  const weigh = (x, y) => {
+    const toChest = ramp(faceY - 0.1, SHOULDERS, y);
+    return { head: 1 - toChest, chest: toChest };
+  };
+  // u: across the braid from its middle, v: down it; both in metres
+  const place = (x, y) => [x - middleAt(clamp((top - y) / BRAID_LENGTH, 0, 1))[0], y];
+  const plait = { kind: 'plait', color: mixColor(look.hair, '#b08060', 0.35), place };
+  const [endX, endY] = middleAt(1);
+  const tie = look.braids;
+  return [
+    { shape, color: look.hair, weigh, weave: plait },
+    {
+      shape: new THREE.CylinderGeometry(0.013, 0.013, 0.022, 10),
+      color: tie,
+      at: [endX, endY, z],
+      bone: 'chest',
+    },
+    {
+      shape: new THREE.ConeGeometry(0.016, 0.07, 8),
+      color: look.hair,
+      at: [endX, endY - 0.045, z],
+      turn: [Math.PI, 0, 0],
+      bone: 'chest',
+      weave: { kind: 'strands', color: mixColor(look.hair, '#b08060', 0.3), place },
+    },
+  ];
 }
 
 /* ---------- how they hang ----------

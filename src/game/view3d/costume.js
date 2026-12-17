@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { HIP } from './personBones.js';
 import { ramp } from './rig.js';
 import { limb, loft, mixColor } from './shapes.js';
-import { paintBy, roundSheet } from './sheets.js';
+import { flatSheet, paintBy, roundSheet } from './sheets.js';
 
 const WAIST = HIP + 0.08; // where the skirt hangs from
 const NO_FLOOR = -99; // for riders, whose feet hang free
@@ -78,11 +78,68 @@ const WOMAN_BODY = [
   [0.533, -0.006, 0.05, 0.06],
 ];
 
+// the rows of a table of the body, the chest and shoulders made broader by look.broad (1 for an ordinary man)
+function bodyOf(look) {
+  if (look.dress) return WOMAN_BODY;
+  const broad = look.broad || 1;
+  return MAN_BODY.map(([up, x, depth, width]) => {
+    const share = ramp(0.1, 0.3, up) * ramp(0.52, 0.47, up);
+    const grown = 1 + (broad - 1) * share;
+    return [up, x, depth * (1 + (grown - 1) * 0.5), width * grown];
+  });
+}
+
+// the middle, half depth and half width of the body at a height above the hips, between two rows of its table
+function bodyAt(body, up) {
+  const above = Math.min(
+    body.length - 1,
+    Math.max(
+      1,
+      body.findIndex(row => row[0] >= up),
+    ),
+  );
+  const [lowUp, lowX, lowDepth, lowWidth] = body[above - 1];
+  const [highUp, highX, highDepth, highWidth] = body[above];
+  const share = (up - lowUp) / (highUp - lowUp);
+  return {
+    middle: lowX + (highX - lowX) * share,
+    depth: lowDepth + (highDepth - lowDepth) * share,
+    width: lowWidth + (highWidth - lowWidth) * share,
+  };
+}
+
+// how far forward (x, in metres) the front of the body is at a height above the hips and z to the side
+function frontAt(body, up, z) {
+  const { middle, depth, width } = bodyAt(body, up);
+  const round = Math.sqrt(Math.max(0, 1 - (z / width) ** 2));
+  return middle + depth * round;
+}
+
+/* Where a string or a braid hanging down the front of a look lies at a height above the hips and z to the side: on the
+   body, or, below the bust, hanging straight down from it. In metres forward. */
+export function hangingFront(look, up, z) {
+  const body = bodyOf(look);
+  const top = body[body.length - 1][0];
+  let front = frontAt(body, Math.min(up, top), z);
+  for (let above = up; above < top; above += 0.01) front = Math.max(front, frontAt(body, above, z));
+  return front;
+}
+
+/* How far out a standing gown reaches at a height y above the ground, with its folds: { deep } behind, { wide } to each
+   side, in metres. A long veil falls over it (drapes.js). */
+export function gownReach(look, y) {
+  const { length, spread } = skirtShape(look, false);
+  const down = Math.min(1, Math.max(0, (WAIST - y) / length));
+  const flare = spread * (0.25 * down + 0.75 * down * down) + 0.06 * ramp(0, 0.2, down);
+  const folds = 0.02;
+  return { deep: 0.1 + flare + folds, wide: 0.135 + flare + folds };
+}
+
 // from the waist to the neck: chest, shoulders, collar, the bordered opening and the sash
 export function torsoParts(look) {
   const { cloth, trim } = look;
   const clothDark = look.clothDark || mixColor(cloth, '#000000', 0.3);
-  const body = look.dress ? WOMAN_BODY : MAN_BODY;
+  const body = bodyOf(look);
   const coat = loft(
     body.map(([up, x, depth, width]) => [x, HIP + up, depth, width, up < 0 ? clothDark : cloth]),
     18,
@@ -98,7 +155,7 @@ export function torsoParts(look) {
       border: { color: trim, distance },
     },
     neckPart(look),
-    ...collarParts(look),
+    ...(look.bareArms ? [openNeck(look, body)] : collarParts(look)),
     ...sashParts(look),
   ];
   for (const side of [-1, 1]) {
@@ -111,7 +168,7 @@ export function torsoParts(look) {
       weave: wovenAround(look, false),
     });
   }
-  if (!look.dress) parts.push(...frogging(trim));
+  if (!look.dress && !look.bareArms) parts.push(...frogging(trim));
   return parts;
 }
 
@@ -125,6 +182,22 @@ function neckPart(look) {
       const share = ramp(HIP + 0.55, HIP + 0.63, y);
       return { head: share, chest: 1 - share };
     },
+  };
+}
+
+// a rough tunic has no collar: it is open in a point down to the breastbone
+function openNeck(look, body) {
+  const top = 0.53;
+  const bottom = 0.33;
+  const placeAt = (down, across) => {
+    const up = top + (bottom - top) * down;
+    const z = (0.5 - across) * 2 * (0.062 * (1 - down) ** 0.8 + 0.002);
+    return [frontAt(body, up, z) + 0.006, HIP + up, z];
+  };
+  return {
+    shape: flatSheet(placeAt, 8, 8, 0.004),
+    color: mixColor(look.skin, '#5a2a1a', 0.08),
+    bone: 'chest',
   };
 }
 

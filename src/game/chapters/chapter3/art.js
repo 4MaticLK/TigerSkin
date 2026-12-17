@@ -122,6 +122,8 @@ Object.assign(LOOK, {
 });
 
 LOOK.avtandilUnarmed = { ...LOOK.avtandil, noSword: true };
+// the young soldier's stolen mare (errands.js), led riderless: only her coat is seen
+LOOK.greyMare = { ...LOOK.arabSoldier, horse: '#c4c0b8' };
 
 Object.assign(PORTRAIT, {
   'Vizier Sograt': 'vizier',
@@ -134,6 +136,10 @@ Object.assign(PORTRAIT, {
   'An orphan boy': 'poor',
   'A merchant': 'merchant',
   "Tinatin's slave": 'servant',
+  'A robbed merchant': 'merchant',
+  'A young soldier': 'arabSoldier',
+  'A horse thief': 'banditB',
+  'A court poet': 'courtier',
 });
 
 Object.assign(MOODS, {

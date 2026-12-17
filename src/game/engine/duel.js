@@ -11,6 +11,8 @@ import {
   ctx,
   down,
   ell,
+  font,
+  hintLine,
   hit,
   inBox,
   keyText,
@@ -31,16 +33,38 @@ import {
   makeLeaves,
   updateLeaves,
 } from './paint.js';
+import {
+  THE_LINE,
+  angleOff,
+  easeApart,
+  face,
+  gapBetween,
+  goAlong,
+  groundOf,
+  headingTo,
+  moveOn,
+  push,
+  slide,
+  turnToward,
+} from './duelGround.js';
+import { tr } from './lang.js';
+import { Settings } from './settings.js';
+import { Difficulty } from './difficulty.js';
 import { CHAPTER, DUELS } from './script.js';
+import { Steering } from './duelSteering.js';
 import { bg } from './ui.js';
 import { BASE, Kit } from './kit.js';
 import { DuelView } from '../view3d/duels/duelView.js';
+import { OPEN_ROOM } from '../view3d/sets/stageSet.js';
 import { canShow3D } from '../view3d/theatre.js';
-/* The duel engine (from the duel prototype). Duel.start(index, {maxHp, onEnd}) runs one side-view duel
-   from the chapter's DUELS list, with the chapter's hero (CHAPTER.hero, or a duel's own `hero`).
+/* The duel engine (from the duel prototype). Duel.start(index, {maxHp, onEnd}) runs one duel from the chapter's DUELS
+   list, with the chapter's hero (CHAPTER.hero, or a duel's own `hero`). The two move freely over the ground of the place
+   (duelGround.js): they close in, give way and circle. A browser without 3D gets the older painted fight, seen from the
+   side, where they have only a line to move along.
    onEnd({result: 'win', mercy: 'spare' | 'finish' | null, hp}) fires when the player continues after winning; hp is the
    share of health the hero has left, so a chain of fights can carry it on (duel(i, {hpFrac})).
-   A duel with deck: true is fought on planks (no grass).
+   A duel with deck: true is fought on planks (no grass). With isUnseen in the options nothing is shown, for
+   tools/duelsim.js.
    Losing offers a retry. */
 
 export const Duel = (() => {
@@ -56,6 +80,8 @@ export const Duel = (() => {
   let leaves = [];
   let player = null;
   let foe = null;
+  let ground = THE_LINE; // where the two may stand (duelGround.js)
+  let steering = new Steering(); // which way the keys send the hero
   let particles = [];
   let texts = [];
   let hints = [];
@@ -89,8 +115,10 @@ export const Duel = (() => {
     const fight = (curFight = typeof which === 'object' ? which : DUELS[which]);
     theme = THEMES[fight.theme];
     if (view) view.close();
-    view = canShow3D() ? new DuelView(fight) : null;
-    if (!view) paintBackdrop(which, fight);
+    const isIn3D = canShow3D();
+    view = isIn3D && !opts.isUnseen ? new DuelView(fight) : null;
+    ground = isIn3D ? groundOf(view ? view.room : OPEN_ROOM) : THE_LINE;
+    if (!isIn3D) paintBackdrop(which, fight);
     grass = fight.deck ? { back: [], front: [] } : makeGrass(theme);
     leaves = makeLeaves(theme.leafN);
     hero = fight.hero || CHAPTER.hero;
@@ -114,6 +142,9 @@ export const Duel = (() => {
       scale: fight.foe.scale,
       ai: { ...fight.foe.ai },
     });
+    face(player, 0);
+    face(foe, Math.PI);
+    steering = new Steering();
     particles = [];
     texts = [];
     hints = [];
@@ -129,14 +160,14 @@ export const Duel = (() => {
     Music.set('tense');
   }
 
-  function sparks(x, y, n, color, speed = 380) {
+  /* Things that fly or float start at a place on the stage: { x, y, z } in pixels, y down from the top of the picture. */
+  function sparks(at, n, color, speed = 380) {
     for (let i = 0; i < n; i++) {
       const angle = Math.random() * TAU;
       const v = speed * (0.3 + Math.random());
       particles.push({
         k: 'spark',
-        x,
-        y,
+        ...at,
         vx: Math.cos(angle) * v,
         vy: Math.sin(angle) * v - 80,
         life: 0.25 + Math.random() * 0.3,
@@ -145,12 +176,13 @@ export const Duel = (() => {
       });
     }
   }
-  function dust(x, n) {
+  function dust(fighter, n) {
     for (let i = 0; i < n; i++) {
       particles.push({
         k: 'dust',
-        x: x + (Math.random() - 0.5) * 40,
+        x: fighter.x + (Math.random() - 0.5) * 40,
         y: GROUND - 4,
+        z: fighter.z,
         vx: (Math.random() - 0.5) * 90,
         vy: -20 - Math.random() * 40,
         life: 0.6 + Math.random() * 0.5,
@@ -159,12 +191,24 @@ export const Duel = (() => {
       });
     }
   }
-  function slash(x, y, a) {
-    particles.push({ k: 'slash', x, y, a, life: 0.22, t: 0 });
+  function slash(at, a) {
+    particles.push({ k: 'slash', ...at, a, life: 0.22, t: 0 });
   }
-  function floatText(x, y, str, color, size = 30) {
-    texts.push({ x, y, text: str, col: color, size, t: 0, life: 1.1 });
+  function floatText(at, str, color, size = 30) {
+    texts.push({ ...at, text: str, col: color, size, t: 0, life: 1.1 });
   }
+  // places for them: over a fighter's head, and between the two at the line of a cut, `shift` pixels toward the foe
+  const overHead = (fighter, height = 230) => ({
+    x: fighter.x,
+    y: GROUND - height,
+    z: fighter.z,
+  });
+  const bladesMeet = (line, shift) => ({
+    x: (player.x + foe.x) / 2 + Math.cos(player.heading) * shift,
+    y: GROUND - LINE_Y[line],
+    z: (player.z + foe.z) / 2 + Math.sin(player.heading) * shift,
+  });
+  const above = (at, height) => ({ ...at, y: at.y - height });
   function hint(key, str, dur = 3.4) {
     if (seen[key]) return;
     seen[key] = true;
@@ -175,8 +219,15 @@ export const Duel = (() => {
   }
 
   const P_REACH = 132;
+  // how near two may come, middle to middle: a great cat is long, and its head goes before it
+  const ROOM_FOR = { man: 92, beast: 116, roll: 55, line: 80 }; // line: in the painted version
   const PARRY_WINDOW = 0.22;
   const LINE_Y = { high: 150, low: 70 };
+  /* How far to each side a blow still lands, in radians from straight ahead. A light blow follows you. A heavy one from
+     above falls in a line, so a man who is already stepping aside is missed; a low one sweeps wide. */
+  const ARCS = { player: 1, light: 1, heavyHigh: 0.42, heavyLow: 1.25 };
+  const FLANK = 1.5; // radians off his front from where a cut comes past his guard
+  const FLANK_DAMAGE = 1.3;
   // A parry counts if L was tapped any time from just before the glint until the blow lands (the glint is the
   // cue, so tapping the moment you see it must work). Three or more taps in a burst is mashing, and never parries.
   function parryTimed(player, foe) {
@@ -192,19 +243,20 @@ export const Duel = (() => {
     return true;
   }
 
-  function damage(foe, n, x, y) {
+  /* ---------- the player's cut ---------- */
+  function damage(foe, n, at) {
     foe.hp = Math.max(0, foe.hp - Math.round(n));
     foe.flash = 0.15;
     shake = Math.max(shake, 7);
     sfx(foe.look.wood ? 'wood' : 'hit');
-    sparks(x, y, 8, '#fff1d6', 260);
-    slash(x, y, -0.6 + Math.random() * 1.2);
+    sparks(at, 8, '#fff1d6', 260);
+    slash(at, -0.6 + Math.random() * 1.2);
     if (foe.hp <= 0) {
       setState(foe, 'kneel');
-      foe.vx = 0;
+      push(foe, 0);
       slowmo(0.6);
       sfx('win');
-      floatText(foe.x, GROUND - 230, curFight.spar ? 'He yields' : 'Defeated', '#f6e2b0', 38);
+      floatText(overHead(foe), curFight.spar ? 'He yields' : 'Defeated', '#f6e2b0', 38);
     }
   }
   function breakGuard(foe) {
@@ -213,97 +265,108 @@ export const Duel = (() => {
     foe.comp = 0;
     sfx('break');
     slowmo(0.15);
-    floatText(foe.x, GROUND - 230, 'Guard broken', '#ffd76a', 34);
+    floatText(overHead(foe), 'Guard broken', '#ffd76a', 34);
     hint('broken', 'His guard is broken. Strike now, while he recovers!');
   }
   function resolvePlayerHit(player, foe) {
     stats.cuts++;
-    const gap = Math.abs(foe.x - player.x);
-    if (
-      gap > P_REACH * (foe.scale > 1 ? 1.05 : 1) ||
-      foe.state === 'kneel' ||
-      Math.sign(foe.x - player.x) !== player.facing
-    ) {
-      return;
-    }
-    const x = (player.x + foe.x) / 2 + 10;
-    const y = GROUND - LINE_Y[player.line];
+    const reach = P_REACH * (foe.scale > 1 ? 1.05 : 1);
+    if (gapBetween(player, foe) > reach) return;
+    if (foe.state === 'kneel' || angleOff(player, foe) > ARCS.player) return;
+    const at = bladesMeet(player.line, 10);
     if (foe.state === 'broken') {
-      damage(foe, 24 * gear.dmg, x, y);
+      damage(foe, 24 * gear.dmg, at);
       return;
     }
     if (foe.state === 'parried' || foe.state === 'overextended') {
-      damage(foe, 18 * gear.dmg, x, y);
-      foe.comp -= 8 * gear.brk;
+      damage(foe, 18 * gear.dmg, at);
+      foe.comp -= 8 * breakPower();
       if (foe.hp > 0 && foe.state === 'overextended') setState(foe, 'hurt');
       return;
     }
-    // a wary foe (ai.read) sometimes sees a cut coming and turns it aside; the more composed he is, the likelier
-    if (
-      foe.ai.read &&
-      (foe.state === 'idle' || foe.state === 'switch') &&
-      Math.random() < foe.ai.read * clamp(foe.comp / foe.maxComp, 0, 1)
-    ) {
-      sfx('parry');
-      sparks(x, y, 18, '#ffe7a0', 420);
-      shake = Math.max(shake, 8);
-      setState(player, 'hurt');
-      player.vx = -player.facing * 220;
-      player.buffer = null;
-      foe.guard = player.line;
-      foe.chain = 0;
-      floatText(x, y - 50, 'Countered!', '#ff9a6a', 32);
-      hint(
-        'read',
-        'He read that cut. Strike when he is open: after a parry, a dodge, or his own swing.',
-      );
-      startAttack(foe, 0, 0.8);
-      return;
-    }
-    const committed = foe.state === 'windup' || foe.state === 'strike' || foe.state === 'recover';
-    if (foe.chain >= 2 && !(foe.state === 'windup' && foe.atk && foe.atk.heavy)) {
-      foe.chain = 0;
-      sfx(foe.look.wood ? 'wood' : 'clang');
-      sparks(x, y, 12, '#ffd76a');
-      foe.comp -= 4 * gear.brk;
-      foe.compDelay = 2.2;
-      foe.guard = player.line;
-      floatText(x, y - 40, 'Deflected', '#e9d9b8', 22);
-      hint('deflect', 'He deflects a third cut in a row. Mix in parries and dodges.');
-      startAttack(foe, 0, 0.7);
-      return;
-    }
-    if (!committed && foe.state !== 'hurt' && foe.guard === player.line) {
-      sfx(foe.look.wood ? 'wood' : 'block');
-      sparks(x, y, 10, '#ffd76a');
-      setState(foe, 'guardHit');
-      foe.comp -= 12 * gear.brk;
-      foe.compDelay = 2.2;
-      floatText(x, y - 40, 'Blocked', '#e9d9b8', 22);
-      const other = player.line === 'high' ? 'low' : 'high';
-      const key = player.line === 'high' ? 'K' : 'J';
-      hint(
-        'blocked',
-        `Blocked. His guard is ${player.line.toUpperCase()}. Cut ${other} instead: {${key}}.`,
-      );
-      if (Math.random() < foe.ai.aggro * 0.5) foe.counter = true;
-      if (foe.comp <= 0) breakGuard(foe);
-      return;
-    }
+    const isFlank = angleOff(foe, player) > FLANK;
+    if (!isFlank && answersCut(player, foe, at)) return;
+    landCut(player, foe, at, isFlank);
+  }
+  // a foe who sees the cut coming may turn it: true if he did
+  function answersCut(player, foe, at) {
+    return readsCut(player, foe, at) || deflectsCut(player, foe, at) || blocksCut(player, foe, at);
+  }
+  // a wary foe (ai.read) sometimes sees a cut coming and turns it aside; the more composed he is, the likelier
+  function readsCut(player, foe, at) {
+    const isWatching = foe.ai.read && (foe.state === 'idle' || foe.state === 'switch');
+    if (!isWatching) return false;
+    if (Math.random() >= foeRead(foe) * clamp(foe.comp / foe.maxComp, 0, 1)) return false;
+    sfx('parry');
+    sparks(at, 18, '#ffe7a0', 420);
+    shake = Math.max(shake, 8);
+    setState(player, 'hurt');
+    push(player, 220, headingTo(foe, player));
+    player.buffer = null;
+    foe.guard = player.line;
+    foe.chain = 0;
+    floatText(above(at, 50), 'Countered!', '#ff9a6a', 32);
+    hint(
+      'read',
+      'He read that cut. Strike when he is open: after a parry, a dodge, or his own swing.',
+    );
+    startAttack(foe, 0, 0.8);
+    return true;
+  }
+  // the third cut in a row he always turns, unless he is winding up a heavy blow
+  function deflectsCut(player, foe, at) {
+    if (foe.chain < 2) return false;
+    if (foe.state === 'windup' && foe.atk && foe.atk.heavy) return false;
+    foe.chain = 0;
+    sfx(foe.look.wood ? 'wood' : 'clang');
+    sparks(at, 12, '#ffd76a');
+    foe.comp -= 4 * breakPower();
+    foe.compDelay = 2.2;
+    foe.guard = player.line;
+    floatText(above(at, 40), 'Deflected', '#e9d9b8', 22);
+    hint('deflect', 'He deflects a third cut in a row. Mix in parries and dodges.');
+    startAttack(foe, 0, 0.7);
+    return true;
+  }
+  // a cut at the line he guards stops on his blade, unless he is busy with a blow of his own or reeling
+  function blocksCut(player, foe, at) {
+    const isBusy = ['windup', 'strike', 'recover', 'hurt'].includes(foe.state);
+    if (isBusy || foe.guard !== player.line) return false;
+    sfx(foe.look.wood ? 'wood' : 'block');
+    sparks(at, 10, '#ffd76a');
+    setState(foe, 'guardHit');
+    foe.comp -= 12 * breakPower();
+    foe.compDelay = 2.2;
+    floatText(above(at, 40), 'Blocked', '#e9d9b8', 22);
+    const other = player.line === 'high' ? 'low' : 'high';
+    const key = player.line === 'high' ? 'K' : 'J';
+    hint(
+      'blocked',
+      `Blocked. His guard is ${player.line.toUpperCase()}. Cut ${other} instead: {${key}}.`,
+    );
+    if (Math.random() < foeAggression(foe) * 0.5) foe.counter = true;
+    if (foe.comp <= 0) breakGuard(foe);
+    return true;
+  }
+  function landCut(player, foe, at, isFlank) {
     // heavy blows never flinch; with ai.trade, neither does a light blow once it has glinted
     const armored =
       foe.state === 'windup' && foe.atk && (foe.atk.heavy || (foe.ai.trade && foe.glinted));
-    damage(foe, 11 * gear.dmg, x, y);
-    foe.comp -= 5 * gear.brk;
+    damage(foe, 11 * gear.dmg * (isFlank ? FLANK_DAMAGE : 1), at);
+    foe.comp -= 5 * breakPower();
     foe.compDelay = 2.2;
     foe.chain++;
     foe.chainT = 1.4;
     if (foe.hp <= 0) return;
+    if (isFlank) {
+      floatText(above(at, 50), 'From the side!', '#ffd76a', 26);
+      hint('flank', 'You came at him from the side, where he has no guard.');
+    }
     if (!armored) {
       setState(foe, 'hurt');
       foe.combo = 0;
     } else {
-      floatText(foe.x, GROUND - 230, 'He does not flinch!', '#ff8a6a', 24);
+      floatText(overHead(foe), 'He does not flinch!', '#ff8a6a', 24);
     }
     // after a hit he changes line half the time, and a quarter of the time guards the line you just cut
     const roll = Math.random();
@@ -311,86 +374,103 @@ export const Duel = (() => {
     else if (roll < 0.75) foe.guard = player.line;
     if (foe.comp <= 0) breakGuard(foe);
   }
-  function resolveFoeHit(foe, player) {
-    const ai = foe.ai;
-    const heavy = foe.atk.heavy;
-    const gap = Math.abs(player.x - foe.x);
-    const x = (player.x + foe.x) / 2 - 10;
-    const y = GROUND - LINE_Y[foe.atk.line];
-    if (player.state === 'down') return;
-    if (gap > ai.reach + 12) {
+
+  /* ---------- the foe's blow ---------- */
+  function arcOf(attack) {
+    if (!attack.heavy) return ARCS.light;
+    return attack.line === 'high' ? ARCS.heavyHigh : ARCS.heavyLow;
+  }
+  // did the blow pass you by: out of reach, or you were rolling, or had stepped out of its way?
+  function missesPlayer(foe, player) {
+    const { heavy } = foe.atk;
+    if (gapBetween(foe, player) > foe.ai.reach + 12) {
       if (heavy) foe.dodged = true;
-      return;
+      return true;
     }
-    if (Math.sign(player.x - foe.x) !== foe.facing) {
-      foe.dodged = true;
-      if (heavy) floatText(player.x, GROUND - 220, 'Slipped past', '#e9d9b8', 24);
-      return;
+    const isPast = angleOff(foe, player) > arcOf(foe.atk);
+    if (!isPast && player.invuln <= 0) return false;
+    foe.dodged = true;
+    if (heavy) {
+      floatText(overHead(player, 220), isPast ? 'Slipped past' : 'Dodged', '#e9d9b8', 24);
     }
-    if (player.invuln > 0) {
-      foe.dodged = true;
-      if (heavy) floatText(player.x, GROUND - 220, 'Dodged', '#e9d9b8', 24);
-      return;
+    if (heavy && isPast && player.state !== 'dodge' && !ground.isLine) {
+      hint('aside', 'You stepped out of its way: a blow from above cannot follow you.');
     }
-    const canGuard = player.state === 'idle' || player.state === 'block';
+    return true;
+  }
+  function resolveFoeHit(foe, player) {
+    if (player.state === 'down' || missesPlayer(foe, player)) return;
+    const { ai } = foe;
+    const { heavy } = foe.atk;
+    const at = bladesMeet(foe.atk.line, -10);
+    const canGuard = isFree(player);
     if (!heavy && canGuard && parryTimed(player, foe)) {
-      sfx('parry');
-      sparks(x, y, 26, '#ffe7a0', 520);
-      slowmo(0.3);
-      shake = Math.max(shake, 10);
-      setState(player, 'block');
-      stats.parries++;
-      setState(foe, 'parried');
-      foe.combo = 0;
-      foe.comp -= 30 * gear.brk;
-      foe.compDelay = 2.6;
-      floatText(x, y - 50, 'Parry!', '#ffd76a', 40);
-      if (gear.mend && player.hp < player.maxHp) {
-        player.hp = Math.min(player.maxHp, player.hp + gear.mend);
-        floatText(player.x, GROUND - 240, `+${gear.mend}`, '#9ad07a', 26);
-      }
-      hint('parried', 'Perfect parry! He is off balance. Strike back now.');
-      if (foe.comp <= 0) breakGuard(foe);
+      parry(player, foe, at);
       return;
     }
     if (!heavy && player.state === 'block') {
-      sfx(foe.look.wood ? 'wood' : 'block');
-      sparks(x, y, 8, '#ffd76a', 260);
-      player.hp = Math.max(0, player.hp - Math.ceil(ai.dmg * 0.15 * (1 - gear.guard)));
-      player.vx = -player.facing * 160;
-      if (!curFight.spar) {
-        hint(
-          'blockonly',
-          'Blocking holds him off. A well-timed tap of {L} parries and opens him up.',
-        );
-      }
-      if (player.hp <= 0) playerDown(player);
+      block(player, foe, at);
       return;
     }
     if (heavy && (player.state === 'block' || (canGuard && parryTimed(player, foe)))) {
-      floatText(player.x, GROUND - 220, 'Unblockable!', '#ff6a4a', 28);
+      floatText(overHead(player, 220), 'Unblockable!', '#ff6a4a', 28);
     }
-    hurtPlayer(player, heavy ? ai.heavyDmg : ai.dmg, heavy, x, y);
+    hurtPlayer(player, (heavy ? ai.heavyDmg : ai.dmg) * Difficulty.effects().foeDamage, heavy, at);
   }
-  function hurtPlayer(player, n, heavy, x, y) {
+  function parry(player, foe, at) {
+    sfx('parry');
+    sparks(at, 26, '#ffe7a0', 520);
+    slowmo(0.3);
+    shake = Math.max(shake, 10);
+    setState(player, 'block');
+    stats.parries++;
+    setState(foe, 'parried');
+    foe.combo = 0;
+    foe.comp -= 30 * breakPower();
+    foe.compDelay = 2.6;
+    floatText(above(at, 50), 'Parry!', '#ffd76a', 40);
+    if (gear.mend && player.hp < player.maxHp) {
+      player.hp = Math.min(player.maxHp, player.hp + gear.mend);
+      floatText(overHead(player, 240), `+${gear.mend}`, '#9ad07a', 26);
+    }
+    hint('parried', 'Perfect parry! He is off balance. Strike back now.');
+    if (foe.comp <= 0) breakGuard(foe);
+  }
+  function block(player, foe, at) {
+    sfx(foe.look.wood ? 'wood' : 'block');
+    sparks(at, 8, '#ffd76a', 260);
+    player.hp = Math.max(
+      0,
+      player.hp - Math.ceil(foe.ai.dmg * Difficulty.effects().foeDamage * 0.15 * (1 - gear.guard)),
+    );
+    push(player, 160, headingTo(foe, player));
+    if (!curFight.spar) {
+      hint(
+        'blockonly',
+        'Blocking holds him off. A well-timed tap of {L} parries and opens him up.',
+      );
+    }
+    if (player.hp <= 0) playerDown(player);
+  }
+  function hurtPlayer(player, n, heavy, at) {
     player.hp = Math.max(0, player.hp - Math.round(n * (1 - gear.guard)));
     stats.hitsTaken++;
     redFlash = 0.35;
     shake = Math.max(shake, heavy ? 14 : 8);
     sfx('hit');
-    sparks(x, y, 10, '#ffb0a0', 280);
-    slash(x, y, 0.4);
+    sparks(at, 10, '#ffb0a0', 280);
+    slash(at, 0.4);
     player.buffer = null;
     if (player.hp <= 0) {
       playerDown(player);
       return;
     }
     setState(player, heavy ? 'stagger' : 'hurt');
-    player.vx = -player.facing * (heavy ? 320 : 140);
+    push(player, heavy ? 320 : 140, headingTo(foe, player));
   }
   function playerDown(player) {
     setState(player, 'down');
-    player.vx = 0;
+    push(player, 0);
     sfx('lose');
     slowmo(0.5);
   }
@@ -401,7 +481,7 @@ export const Duel = (() => {
     foe.atk = {
       heavy,
       line: Math.random() < 0.5 ? 'high' : 'low',
-      wind: (heavy ? rand(ai.heavyWind) : rand(ai.wind)) * windMul,
+      wind: (heavy ? rand(ai.heavyWind) : rand(ai.wind)) * windMul * Difficulty.effects().foeWindup,
     };
     foe.combo = combo;
     foe.resolved = false;
@@ -412,17 +492,64 @@ export const Duel = (() => {
     setState(foe, 'windup');
   }
 
-  function updatePlayer(player, foe, dt) {
-    player.t += dt;
-    player.invuln = Math.max(0, player.invuln - dt);
-    player.dodgeCd = Math.max(0, player.dodgeCd - dt);
-    const left = down['a'] || down['arrowleft'];
-    const right = down['d'] || down['arrowright'];
-    if (player.state === 'down') {
-      player.vx = 0;
-      player.walking = false;
-      return;
-    }
+  /* ---------- the player ---------- */
+  const PLAYER_SPEED = { ahead: 230, aside: 195 }; // pixels a second
+  const PLAYER_TURNS = 14; // radians a second: his eyes are always on his foe
+  /* Where a dodge goes: toward the foe it is a roll that carries you past his shoulder, to the side a roll round him, and
+     otherwise a hop back, still facing him. The speeds are those it begins with, in pixels a second. */
+  const DODGES = { past: 980, round: 800, back: 620 };
+  const SHOULDER = 75; // pixels: how wide of his middle a roll past him goes
+
+  // he can act: he is neither in the middle of a cut or a dodge nor reeling from a blow
+  const isFree = player => player.state === 'idle' || player.state === 'block';
+
+  // the way the keys ask for, from the line to the foe, or null; without a picture W is simply toward him
+  function wantedWay() {
+    const toFoe = headingTo(player, foe);
+    const toCamera = view ? view.bearing : toFoe + Math.PI;
+    return steering.wantedWay(down, toFoe, toCamera, ground.isLine);
+  }
+  function startDodge(player, foe) {
+    const way = wantedWay();
+    setState(player, 'dodge');
+    player.invuln = 0.24 + gear.dodge;
+    player.dodgeCd = 0.55 / gear.speed;
+    player.dodge = { ...dodgeAlong(way), heading: 0, speed: 0 };
+    player.dodge.speed = DODGES[player.dodge.way];
+    player.dodge.heading = dodgeHeading(player, foe);
+    steering.forget();
+    sfx('dodge');
+    dust(player, 5);
+  }
+  // the dodge that goes most nearly the way the keys point; aside is 1 to his right, -1 to his left, 0 neither
+  function dodgeAlong(way) {
+    if (way === null) return { way: 'back', aside: 0 };
+    const off = Math.abs(way);
+    const side = Math.sign(way);
+    if (off < 0.9) return { way: 'past', aside: off > 0.35 ? side : 0 };
+    if (off < 2.2) return { way: 'round', aside: side };
+    return { way: 'back', aside: off < 2.8 ? side : 0 };
+  }
+  function dodgeHeading(player, foe) {
+    const { way, aside } = player.dodge;
+    const toFoe = headingTo(player, foe);
+    if (way === 'round') return toFoe + (aside * Math.PI) / 2; // asked again every moment, so that he goes round
+    if (way === 'back') return toFoe + Math.PI - (aside * Math.PI) / 4;
+    if (ground.isLine) return toFoe;
+    const pastShoulder = Math.asin(Math.min(1, SHOULDER / gapBetween(player, foe)));
+    if (aside) return toFoe + aside * Math.max(pastShoulder, 0.9);
+    return toFoe + seenSide() * pastShoulder;
+  }
+  // straight past the foe he goes on the side of the camera, where he is seen
+  const seenSide = () => (view ? view.shoulder : 1);
+  function rollOn(player, foe, dt) {
+    const { dodge } = player;
+    if (dodge.way === 'round') dodge.heading = dodgeHeading(player, foe);
+    push(player, dodge.speed, dodge.heading);
+    dodge.speed *= Math.pow(0.02, dt);
+  }
+  // L, J, K and Space are kept for a quarter of a second, for a moment when he is free to act on them
+  function readPlayerKeys(player) {
     if (hit['l']) {
       player.presses = (player.presses || []).filter(t => now - t < 1.2);
       player.presses.push(now);
@@ -432,73 +559,111 @@ export const Duel = (() => {
     if (hit['k']) player.buffer = { line: 'low', at: now };
     if (hit[' ']) player.buffer = { dodge: true, at: now };
     if (player.buffer && now - player.buffer.at > 0.25) player.buffer = null;
-    const free = player.state === 'idle' || player.state === 'block';
-    if (free && player.buffer) {
-      const buffered = player.buffer;
-      player.buffer = null;
-      if (buffered.dodge) {
-        if (player.dodgeCd <= 0) {
-          const dir =
-            (down['d'] || down['arrowright'] ? 1 : 0) - (down['a'] || down['arrowleft'] ? 1 : 0) ||
-            -player.facing;
-          setState(player, 'dodge');
-          player.invuln = 0.24 + gear.dodge;
-          player.dodgeCd = 0.55 / gear.speed;
-          // a roll toward him carries you past him
-          player.vx = dir * (dir === player.facing ? 980 : 620);
-          sfx('dodge');
-          dust(player.x, 5);
-        }
-      } else {
-        player.line = buffered.line;
-        setState(player, 'windup');
-      }
+  }
+  function actOnKeys(player, foe) {
+    const { buffer } = player;
+    if (!buffer) return;
+    player.buffer = null;
+    if (!buffer.dodge) {
+      player.line = buffer.line;
+      setState(player, 'windup');
+    } else if (player.dodgeCd <= 0) {
+      startDodge(player, foe);
     }
+  }
+  function walkOrBlock(player, foe) {
+    if (down['l']) {
+      if (player.state !== 'block') setState(player, 'block');
+      push(player, 0);
+      return;
+    }
+    if (player.state === 'block') setState(player, 'idle');
+    const way = wantedWay();
+    player.walking = way !== null;
+    if (way === null) {
+      push(player, 0);
+      return;
+    }
+    const speed = lerp(PLAYER_SPEED.ahead, PLAYER_SPEED.aside, Math.abs(Math.sin(way)));
+    push(player, speed * gear.speed, headingTo(player, foe) + way);
+  }
+  function updatePlayer(player, foe, dt) {
+    player.t += dt;
+    player.invuln = Math.max(0, player.invuln - dt);
+    player.dodgeCd = Math.max(0, player.dodgeCd - dt);
     player.walking = false;
+    const isOver = player.state === 'down' || (foe.state === 'kneel' && isFree(player));
+    if (isOver) {
+      push(player, 0);
+      return;
+    }
+    readPlayerKeys(player);
+    if (isFree(player)) actOnKeys(player, foe);
     switch (player.state) {
       case 'idle':
       case 'block':
-        if (down['l']) {
-          if (player.state !== 'block') setState(player, 'block');
-          player.vx = 0;
-        } else {
-          if (player.state === 'block') setState(player, 'idle');
-          const dir = (right ? 1 : 0) - (left ? 1 : 0);
-          player.vx = dir * 230 * gear.speed;
-          player.walking = dir !== 0;
-        }
+        walkOrBlock(player, foe);
         break;
       case 'windup':
-        player.vx = 0;
+        push(player, 0);
         if (player.t >= 0.11 / gear.speed) {
           setState(player, 'strike');
-          player.vx = player.facing * 280;
+          push(player, 280);
           sfx('swish');
           resolvePlayerHit(player, foe);
         }
         break;
       case 'strike':
-        player.vx *= Math.pow(0.001, dt);
+        slide(player, 0.001, dt);
         if (player.t >= 0.12 / gear.speed) setState(player, 'recover');
         break;
       case 'recover':
-        player.vx = 0;
+        push(player, 0);
         if (player.t >= 0.2 / gear.speed) setState(player, 'idle');
         break;
       case 'dodge':
-        player.vx *= Math.pow(0.02, dt);
+        rollOn(player, foe, dt);
         if (player.t >= 0.3) setState(player, 'idle');
         break;
       case 'hurt':
-        player.vx *= Math.pow(0.01, dt);
+        slide(player, 0.01, dt);
         if (player.t >= 0.32) setState(player, 'idle');
         break;
       case 'stagger':
-        player.vx *= Math.pow(0.01, dt);
+        slide(player, 0.01, dt);
         if (player.t >= 0.7) setState(player, 'idle');
         break;
     }
-    player.x += player.vx * dt;
+    moveOn(player, ground, dt);
+  }
+
+  /* ---------- the foe ---------- */
+  /* How fast he turns to keep you before him, in radians a second. Once the glint of a heavy blow has shown he has
+     chosen where it falls: from above he hardly turns any more, in a low sweep he still does. */
+  const FOE_TURNS = { free: 6, recover: 3, windup: 4.5, heavyHigh: 0.6, heavyLow: 3 };
+  const CIRCLING = { man: 0.34, beast: 0.6 }; // how fast he circles, as a share of his walking speed
+  function foeTurns({ state, atk, glinted }) {
+    if (['idle', 'switch', 'guardHit'].includes(state)) return FOE_TURNS.free;
+    if (state === 'recover') return FOE_TURNS.recover;
+    if (state !== 'windup') return 0;
+    if (!atk.heavy || !glinted) return FOE_TURNS.windup;
+    return atk.line === 'high' ? FOE_TURNS.heavyHigh : FOE_TURNS.heavyLow;
+  }
+  // he comes within reach of you, gives way when you are too near, and circles you meanwhile, now one way, now the other
+  function stepAbout(foe, gap, dt) {
+    const { ai, circling } = foe;
+    const want = ai.reach - 18;
+    let ahead = 0;
+    if (gap > want + 25) ahead = 1;
+    else if (gap < want - 40) ahead = -1;
+    circling.left -= dt;
+    if (circling.left <= 0) {
+      circling.aside = ground.isLine ? 0 : Math.floor(Math.random() * 3) - 1;
+      circling.left = 0.8 + Math.random() * 1.6;
+    }
+    const share = foe.look.beast ? CIRCLING.beast : CIRCLING.man;
+    goAlong(foe, ahead * ai.speed, circling.aside * ai.speed * share);
+    foe.walking = ahead !== 0 || circling.aside !== 0;
   }
   /* The foe's mind. His ai settings come from the chapter's DUELS (or field.js ai() for fights in the field):
        think [min, max]      seconds between decisions        aggro      chance to attack when in reach
@@ -512,6 +677,23 @@ export const Duel = (() => {
        read                  chance he turns your cut aside (scaled by his composure)
        trade                 his light blows don't flinch once they have glinted
        parriedT, brokenT     seconds he stays open after a parry / after his guard breaks */
+  // what the chosen difficulty makes of the foe's numbers, read afresh each time so a change applies at once
+  function breakPower() {
+    return gear.brk * Difficulty.effects().compBreak;
+  }
+  function foeRead(foe) {
+    return foe.ai.read * Difficulty.effects().foeRead;
+  }
+  function foeAggression(foe) {
+    return Math.min(1, foe.ai.aggro * Difficulty.effects().foeAggression);
+  }
+  // seconds before the blow lands that its glint shows: at most 0.26, or half the wind-up, plus the difficulty's offset
+  function glintLead(foe) {
+    const normalLead = Math.min(0.26, foe.atk.wind * 0.5);
+    const lead = normalLead + Difficulty.effects().glintLead;
+    const shortest = Math.min(normalLead, 0.1); // a glint shorter than this could not be seen or answered
+    return clamp(lead, shortest, foe.atk.wind);
+  }
   function updateFoe(foe, player, dt) {
     const ai = foe.ai;
     foe.t += dt;
@@ -522,166 +704,192 @@ export const Duel = (() => {
     if (foe.compDelay > 0) {
       foe.compDelay -= dt;
     } else if (foe.state !== 'broken' && foe.state !== 'kneel') {
-      foe.comp = Math.min(foe.maxComp, foe.comp + ai.compRegen * dt);
+      foe.comp = Math.min(
+        foe.maxComp,
+        foe.comp + ai.compRegen * Difficulty.effects().foeCompRegen * dt,
+      );
     }
-    const gap = Math.abs(player.x - foe.x);
+    const gap = gapBetween(foe, player);
+    const away = headingTo(player, foe);
     foe.walking = false;
     if (player.state === 'down' && foe.state !== 'kneel') {
       if (foe.state !== 'idle') setState(foe, 'idle');
-      foe.vx = 0;
+      push(foe, 0);
       return;
     }
     switch (foe.state) {
-      case 'idle': {
-        const want = ai.reach - 18;
-        let dir = 0;
-        if (gap > want + 25) dir = 1;
-        else if (gap < want - 40) dir = -1;
-        foe.vx = dir * foe.facing * ai.speed;
-        foe.walking = dir !== 0;
-        foe.think -= dt;
-        if (foe.counter) {
-          foe.counter = false;
-          if (gap < ai.reach + 20) {
-            startAttack(foe, 0, 0.75);
-            break;
-          }
-        }
-        if (foe.think <= 0) {
-          foe.think = rand(ai.think);
-          if (foe.wantSwitch || Math.random() < ai.switch) {
-            foe.wantSwitch = false;
-            setState(foe, 'switch');
-          } else if (gap < ai.reach + 50 && Math.random() < ai.aggro) {
-            startAttack(foe, ai.combo > 0 && Math.random() < ai.comboChance ? ai.combo : 0);
-          }
-        }
+      case 'idle':
+        stepAbout(foe, gap, dt);
+        decide(foe, gap, dt);
         break;
-      }
       case 'switch':
-        foe.vx = 0;
+        push(foe, 0);
         if (foe.t >= 0.3) {
           foe.guard = foe.guard === 'high' ? 'low' : 'high';
           setState(foe, 'idle');
         }
         break;
       case 'guardHit':
-        foe.vx = -foe.facing * 40;
+        push(foe, 40, away);
         if (foe.t >= 0.2) setState(foe, 'idle');
         break;
-      case 'windup': {
-        foe.vx = foe.atk.heavy ? foe.facing * 25 : 0;
-        const lead = Math.min(0.26, foe.atk.wind * 0.5);
-        if (!foe.glinted && foe.t >= foe.atk.wind - lead) {
-          foe.glinted = true;
-          foe.glintAt = now;
-          foe.glint = { t: 0, heavy: foe.atk.heavy };
-          if (foe.atk.heavy) {
-            sfx('warn');
-            hint('red', 'Red glint: this blow cannot be blocked. Dodge back with {Space}!');
-          } else {
-            sfx('glint');
-            if (!curFight.spar) {
-              hint('gold', 'Gold glint: tap {L} just as the blow lands to parry.');
-            } else {
-              hint(
-                'goldspar',
-                'He is about to strike. Hold {L} to block, or tap it on the gold glint to parry.',
-              );
-            }
-          }
+      case 'windup':
+        push(foe, foe.atk.heavy ? 25 : 0);
+        if (!foe.glinted && foe.t >= foe.atk.wind - glintLead(foe)) {
+          showGlint(foe);
         }
         if (foe.t >= foe.atk.wind) {
           setState(foe, 'strike');
-          foe.vx = foe.facing * 320;
+          push(foe, 320);
           sfx('swish');
         }
         break;
-      }
       case 'strike':
-        foe.vx *= Math.pow(0.001, dt);
+        slide(foe, 0.001, dt);
         if (!foe.resolved && foe.t >= 0.05) {
           foe.resolved = true;
           resolveFoeHit(foe, player);
         }
-        if (foe.state === 'strike' && foe.t >= 0.15) {
-          if (foe.dodged && foe.atk.heavy) {
-            setState(foe, 'overextended');
-            floatText(foe.x, GROUND - 230, 'Opening!', '#ffd76a', 30);
-            hint('opening', 'He overreached. Punish him while he recovers!');
-          } else if (foe.combo > 0) {
-            startAttack(foe, foe.combo - 1, ai.comboMul || 0.7);
-          } else {
-            foe.recoverT = foe.atk.heavy ? 0.55 : 0.38;
-            setState(foe, 'recover');
-          }
-        }
+        if (foe.state === 'strike' && foe.t >= 0.15) endBlow(foe);
         break;
       case 'recover':
-        foe.vx = 0;
+        push(foe, 0);
         if (foe.t >= foe.recoverT) setState(foe, 'idle');
         break;
       case 'overextended':
-        foe.vx = 0;
+        push(foe, 0);
         if (foe.t >= 0.95) setState(foe, 'idle');
         break;
       case 'hurt':
-        foe.vx = -foe.facing * 70;
+        push(foe, 70, away);
         if (foe.t >= 0.3) setState(foe, 'idle');
         break;
       case 'parried':
-        foe.vx = -foe.facing * 40 * Math.max(0, 1 - foe.t * 3);
-        if (foe.t >= (ai.parriedT || 1.0)) setState(foe, 'idle');
+        push(foe, 40 * Math.max(0, 1 - foe.t * 3), away);
+        if (foe.t >= (ai.parriedT || 1.0) * Difficulty.effects().foeOpenTime) setState(foe, 'idle');
         break;
       case 'broken':
-        foe.vx = 0;
-        if (foe.t >= (ai.brokenT || 1.8)) {
+        push(foe, 0);
+        if (foe.t >= (ai.brokenT || 1.8) * Difficulty.effects().foeOpenTime) {
           foe.comp = foe.maxComp * 0.6;
           setState(foe, 'idle');
         }
         break;
       case 'kneel':
-        foe.vx = 0;
+        push(foe, 0);
         break;
     }
-    foe.x += foe.vx * dt;
+    const isStopped = moveOn(foe, ground, dt);
+    if (isStopped && foe.walking) foe.circling.aside *= -1; // at the edge of the ground he circles back
     if (foe.glint) {
       foe.glint.t += dt;
       if (foe.glint.t > 0.4) foe.glint = null;
     }
   }
+  // now and then he chooses what to do next: answer a blocked cut, change his guard, or strike
+  function decide(foe, gap, dt) {
+    const { ai } = foe;
+    foe.think -= dt;
+    if (foe.counter) {
+      foe.counter = false;
+      if (gap < ai.reach + 20) {
+        startAttack(foe, 0, 0.75);
+        return;
+      }
+    }
+    if (foe.think > 0) return;
+    foe.think = rand(ai.think);
+    if (foe.wantSwitch || Math.random() < ai.switch) {
+      foe.wantSwitch = false;
+      setState(foe, 'switch');
+    } else if (gap < ai.reach + 50 && Math.random() < foeAggression(foe)) {
+      startAttack(foe, ai.combo > 0 && Math.random() < ai.comboChance ? ai.combo : 0);
+    }
+  }
+  // the flash on his blade that warns of a blow: gold for one that can be parried, red for a heavy one
+  function showGlint(foe) {
+    foe.glinted = true;
+    foe.glintAt = now;
+    foe.glint = { t: 0, heavy: foe.atk.heavy };
+    if (foe.atk.heavy) {
+      sfx('warn');
+      hint('red', 'Red glint: this blow cannot be blocked. Dodge back with {Space}!');
+      return;
+    }
+    sfx('glint');
+    if (!curFight.spar) {
+      hint('gold', 'Gold glint: tap {L} just as the blow lands to parry.');
+    } else {
+      hint(
+        'goldspar',
+        'He is about to strike. Hold {L} to block, or tap it on the gold glint to parry.',
+      );
+    }
+  }
+  // after a blow: a heavy one that missed leaves him open; otherwise the next of his combination, or his guard again
+  function endBlow(foe) {
+    if (foe.dodged && foe.atk.heavy) {
+      setState(foe, 'overextended');
+      floatText(overHead(foe), 'Opening!', '#ffd76a', 30);
+      hint('opening', 'He overreached. Punish him while he recovers!');
+    } else if (foe.combo > 0) {
+      startAttack(foe, foe.combo - 1, (foe.ai.comboMul || 0.7) * Difficulty.effects().foeComboPace);
+    } else {
+      foe.recoverT = foe.atk.heavy ? 0.55 : 0.38;
+      setState(foe, 'recover');
+    }
+  }
+
+  /* ---------- both together ---------- */
+  // each turns to face the other, as fast as what he is doing lets him; on the painted line he simply faces him
+  function turnFighters(dt) {
+    if (ground.isLine) {
+      const isFoeTurning = ['idle', 'switch', 'guardHit', 'recover'].includes(foe.state);
+      if (isFree(player)) turnToward(player, foe, Infinity);
+      if (isFoeTurning) turnToward(foe, player, Infinity);
+      return;
+    }
+    const isTurning = isFree(player) || player.state === 'windup' || player.state === 'dodge';
+    if (isTurning) turnToward(player, foe, PLAYER_TURNS * dt);
+    turnToward(foe, player, foeTurns(foe) * dt);
+  }
+  /* Two bodies need room. In 3D nobody goes through the other: whoever walks in, or springs at him, is stopped by him.
+     On the painted line there is no way round, so there they may pass, and only ease apart when they come to rest.
+     A roll goes close by him. */
+  function keepApart(dt) {
+    if (player.state === 'dodge') {
+      const { roll } = ROOM_FOR;
+      if (!ground.isLine) easeApart(player, foe, roll, ground, { most: roll, share: 1 });
+      return;
+    }
+    if (ground.isLine && (player.walking || foe.state === 'strike')) return;
+    const body = foe.look.beast ? ROOM_FOR.beast : ROOM_FOR.man;
+    const room = (ground.isLine ? ROOM_FOR.line : body) * Math.max(1, foe.scale);
+    if (foe.state === 'strike') easeApart(foe, player, room, ground, { most: room, share: 1 });
+    else if (player.walking) easeApart(player, foe, room, ground, { most: room, share: 1 });
+    else easeApart(player, foe, room, ground, { most: 260 * dt });
+  }
+  // a fight that is won or lost ends a moment later
+  function watchForEnd() {
+    if (endInfo) return;
+    if (foe.state === 'kneel' && foe.t > 1.4) endInfo = { result: 'win', choice: null, line: '' };
+    if (player.state === 'down' && player.t > 1.6) endInfo = { result: 'lose' };
+    if (!endInfo) return;
+    scene = 'end';
+    sceneT = 0;
+  }
   function updateFight(dt) {
-    const p = player;
-    const e = foe;
     now += dt;
     stats.time += dt;
-    updatePlayer(p, e, dt);
-    updateFoe(e, p, dt);
-    // fighters can walk (or roll) through each other, and each turns to face the other when free to
-    p.x = clamp(p.x, 70, W - 70);
-    e.x = clamp(e.x, 70, W - 70);
-    const side = Math.sign(e.x - p.x) || p.facing;
-    if (p.state === 'idle' || p.state === 'block') p.facing = side;
-    if (['idle', 'switch', 'guardHit', 'recover'].includes(e.state)) e.facing = -side;
-    // left standing inside each other, they ease apart to the sides they are on
-    const ov = Math.abs(e.x - p.x);
-    const room = 80 * Math.max(1, e.scale);
-    if (ov < room && !p.walking && p.state !== 'dodge' && e.state !== 'strike') {
-      const push = Math.min(room - ov, 260 * dt);
-      p.x -= (side * push) / 2;
-      e.x += (side * push) / 2;
-    }
-    animate(p, dt);
-    animate(e, dt);
-    if (e.state === 'kneel' && e.t > 1.4 && !endInfo) {
-      endInfo = { result: 'win', choice: null, line: '' };
-      scene = 'end';
-      sceneT = 0;
-    }
-    if (p.state === 'down' && p.t > 1.6 && !endInfo) {
-      endInfo = { result: 'lose' };
-      scene = 'end';
-      sceneT = 0;
+    updatePlayer(player, foe, dt);
+    updateFoe(foe, player, dt);
+    turnFighters(dt);
+    keepApart(dt);
+    animate(player, dt);
+    animate(foe, dt);
+    watchForEnd();
+    if (sceneT > 0.6 && !ground.isLine) {
+      hint('move', 'Move with {W} {A} {S} {D}. Walk round to his side: he has no guard there.');
     }
     if (sceneT > 0.6 && curFight.lesson) {
       hint('lesson' + (curFight.key || duelIdx), curFight.lesson, 5);
@@ -689,6 +897,17 @@ export const Duel = (() => {
     if (curFight.spar && sceneT > 9) {
       hint('blockhelp', 'Hold {L} to block his cuts. Watch his sword to see which line he guards.');
     }
+  }
+  // a foe who is spared gets up and goes, along the stage, away from the hero
+  function walkOff(foe, dt) {
+    if (!endInfo.leaving) endInfo.leaving = { heading: headingTo(player, foe) };
+    const isAtEdge = !ground.isLine && (foe.z <= ground.back || foe.z >= ground.front);
+    if (isAtEdge) endInfo.leaving.heading = foe.x < player.x ? Math.PI : 0;
+    face(foe, endInfo.leaving.heading);
+    push(foe, 90);
+    foe.walking = true;
+    foe.x += foe.vx * dt;
+    foe.z += foe.vz * dt;
   }
   function updateAmbient(dt) {
     updateLeaves(leaves, theme.wind, dt, sceneT);
@@ -741,6 +960,10 @@ export const Duel = (() => {
       return endRows().boxes;
     },
   };
+  // how far the screen jolts now, in pixels: nothing when the player has turned screen shake off
+  function shownShake() {
+    return Settings.get('screenShake') ? shake : 0;
+  }
   function update(realDt) {
     if (!active) return;
     sceneT += realDt;
@@ -765,7 +988,9 @@ export const Duel = (() => {
         if (hit['enter'] || click) start(duelIdx, { ...opts, hpFrac: 1 });
       } else if (!fight.spar && !fight.noMercy && !endInfo.choice) {
         let ch = null;
-        if (hit['s'] || inBox(click, MERCY.x, MERCY.y, MERCY.w, MERCY.h)) ch = 'spare';
+        // not at once: S is also the step back, and may still be pressed from the fight
+        const isReady = sceneT > 0.5;
+        if ((isReady && hit['s']) || inBox(click, MERCY.x, MERCY.y, MERCY.w, MERCY.h)) ch = 'spare';
         if (hit['f'] || inBox(click, FINISH.x, FINISH.y, FINISH.w, FINISH.h)) ch = 'finish';
         if (ch) {
           sfx('ui');
@@ -784,15 +1009,11 @@ export const Duel = (() => {
         return;
       }
       // (endInfo is empty when a lost fight has just begun again)
-      if (endInfo && endInfo.choice === 'spare') {
-        foe.walking = true;
-        foe.facing = 1;
-        foe.x += 90 * realDt;
-      }
+      if (endInfo && endInfo.choice === 'spare') walkOff(foe, realDt);
     }
     updateAmbient(scene === 'fight' ? dt : realDt);
     if (view) {
-      const shown = { player, foe, scene, sceneT, slowT, shake, endInfo, particles };
+      const shown = { player, foe, scene, sceneT, slowT, shake: shownShake(), endInfo, particles };
       view.update(shown, scene === 'fight' ? dt : realDt, realDt);
     }
   }
@@ -933,6 +1154,23 @@ export const Duel = (() => {
       ctx.stroke(shape);
     }
   }
+  function drawKeyLine() {
+    const keys = hintLine(
+      ground.isLine
+        ? 'A / D  move     J  high cut     K  low cut     L  parry (tap) / block (hold)     Space  dodge (+ A / D: roll that way)'
+        : 'W A S D  move     J  high cut     K  low cut     L  parry (tap) / block (hold)     Space  dodge (+ W A S D: that way)',
+    );
+    const size = 15;
+    const left = 40;
+    const margin = 20;
+    ctx.font = font(size);
+    const width = ctx.measureText(tr(keys)).width + margin * 2; // the Georgian is longer
+    ctx.fillStyle = 'rgba(18,10,6,0.45)';
+    ctx.beginPath();
+    ctx.roundRect(left, H - 54, width, 34, 10);
+    ctx.fill();
+    text(keys, left + margin, H - 37, size, '#efe2c8', 'left');
+  }
   function drawHUD(full) {
     const p = player;
     const e = foe;
@@ -952,17 +1190,7 @@ export const Duel = (() => {
     text('guard', W - 448, 100, 14, '#d8c7a6', 'right', true);
     drawGuardMark(e);
     if (!full) return;
-    ctx.fillStyle = 'rgba(18,10,6,0.45)';
-    ctx.beginPath();
-    ctx.roundRect(40, H - 54, 820, 34, 10);
-    ctx.fill();
-    text(
-      'A / D  move     J  high cut     K  low cut     L  parry (tap) / block (hold)     Space  dodge (+ A / D: roll that way)',
-      450,
-      H - 37,
-      15,
-      '#efe2c8',
-    );
+    drawKeyLine();
     if (hints.length) {
       const h = hints[0];
       const a = Math.min(1, h.t * 4, (h.dur - h.t) * 3);
@@ -979,7 +1207,7 @@ export const Duel = (() => {
     }
     for (const t of texts) {
       ctx.globalAlpha = 1 - Math.max(0, (t.t - 0.6) / 0.5);
-      const place = view ? view.toScreen(t.x, t.y) : t;
+      const place = view ? view.toScreen(t) : t;
       const y = view ? clamp(place.y, 145, H - 140) : place.y; // in 3D, kept clear of the bars and the hint
       text(t.text, place.x, y, t.size, t.col, 'center', true, '600');
     }
@@ -1069,7 +1297,7 @@ export const Duel = (() => {
         true,
       );
       statLine(view ? rows.stats : 360);
-      text('Enter: try again', W / 2, view ? 620 : 560, 22, '#d9a441', 'center', true);
+      text(hintLine('Enter: try again'), W / 2, view ? 620 : 560, 22, '#d9a441', 'center', true);
       return;
     }
     text('Victory', W / 2, rows.title, 60, '#f6e2b0', 'center', true, '600');
@@ -1084,7 +1312,7 @@ export const Duel = (() => {
         'center',
         true,
       );
-      text('Enter: continue', W / 2, rows.next, 22, '#d9a441', 'center', true);
+      text(hintLine('Enter: continue'), W / 2, rows.next, 22, '#d9a441', 'center', true);
       return;
     }
     if (!endInfo.choice) {
@@ -1098,18 +1326,35 @@ export const Duel = (() => {
         true,
       );
       panel(MERCY.x, MERCY.y, MERCY.w, MERCY.h, 0.7);
-      text('S: Spare him', MERCY.x + MERCY.w / 2, MERCY.y + 29, 24, '#f6e8cc', 'center', true);
+      text(
+        hintLine('S: Spare him'),
+        MERCY.x + MERCY.w / 2,
+        MERCY.y + 29,
+        24,
+        '#f6e8cc',
+        'center',
+        true,
+      );
       panel(FINISH.x, FINISH.y, FINISH.w, FINISH.h, 0.7);
-      text('F: Finish it', FINISH.x + FINISH.w / 2, FINISH.y + 29, 24, '#f6e8cc', 'center', true);
+      text(
+        hintLine('F: Finish it'),
+        FINISH.x + FINISH.w / 2,
+        FINISH.y + 29,
+        24,
+        '#f6e8cc',
+        'center',
+        true,
+      );
     } else {
       text(endInfo.line, W / 2, rows.chosen, 22, '#ecd9b6', 'center', true);
-      text('Enter: continue', W / 2, rows.next, 22, '#d9a441', 'center', true);
+      text(hintLine('Enter: continue'), W / 2, rows.next, 22, '#d9a441', 'center', true);
     }
   }
   // the painted fight, for a browser without 3D; in 3D the DuelView shows all of this in its scene
   function paintFight() {
     ctx.save();
-    if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+    const jolt = shownShake();
+    if (jolt > 0) ctx.translate((Math.random() - 0.5) * jolt, (Math.random() - 0.5) * jolt);
     ctx.drawImage(backdrop, 0, 0);
     drawSideGrass(grass.back, sceneT, theme.wind);
     drawFighter(foe);
@@ -1145,8 +1390,13 @@ export const Duel = (() => {
     get active() {
       return active;
     },
+    // true while a won duel waits for the hero to spare his foe or finish him
+    get isAskingMercy() {
+      const isWon = scene === 'end' && endInfo && endInfo.result === 'win';
+      return !!isWon && !curFight.spar && !curFight.noMercy && !endInfo.choice;
+    },
     get debug() {
-      return { scene, player, foe, stats };
+      return { scene, player, foe, stats, ground, view };
     },
   };
 })();

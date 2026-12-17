@@ -9,8 +9,12 @@ import { stepAround } from './riding.js';
 const MAP_WALK = 125; // map pixels a second, as in World.moveOnMap
 const MAP_CREEP = 70;
 export const FOOT_SCALE = 0.36; // the share of the map's speeds that everyone on foot keeps in 3D
-const WALKING = toMetres(MAP_WALK) * FOOT_SCALE; // metres a second
-const CREEPING = toMetres(MAP_CREEP) * FOOT_SCALE;
+/* The share in a region with guards on their rounds (spec.watched). Creeping past guards at 0.36 took nearly three
+   times as long as on the flat map, so there everyone (the guards too, so the risk of each second is the same) goes
+   this much faster. */
+export const WATCHED_FOOT_SCALE = 0.5;
+const WALKING = toMetres(MAP_WALK); // metres a second at a share of 1; updateWalk multiplies by the region's share
+const CREEPING = toMetres(MAP_CREEP);
 
 const SPEED_UP = 14; // metres per second per second
 const SLOW_DOWN = 18;
@@ -37,15 +41,16 @@ export const STAND_STILL = { forward: 0, aside: 0, creep: false };
 
 /* Move the walker on by dt seconds. `player` has the map position x, y (pixels) and the heading ang (radians);
    cameraHeading is the way the camera looks, in map radians; isBlocked(x, y, radius) says whether something stands
-   at a map point. */
-export function updateWalk(walk, player, steps, cameraHeading, isBlocked, dt) {
+   at a map point; footScale is the share of the map's speeds kept on foot in this region (FOOT_SCALE or
+   WATCHED_FOOT_SCALE). */
+export function updateWalk(walk, player, steps, cameraHeading, isBlocked, footScale, dt) {
   const isAsked = steps.forward !== 0 || steps.aside !== 0;
   let goal = 0;
   if (isAsked) {
     // away from the camera is cameraHeading; its right-hand side is a quarter turn clockwise on the map
     walk.heading = cameraHeading + Math.atan2(steps.aside, steps.forward);
     player.ang += angleBetween(player.ang, walk.heading) * easeRate(TURN_RATE, dt);
-    goal = steps.creep ? CREEPING : WALKING;
+    goal = (steps.creep ? CREEPING : WALKING) * footScale;
     // he does not stride off while still turning round
     const facing = Math.cos(angleBetween(player.ang, walk.heading));
     goal *= clamp(facing * 1.4, 0.15, 1);

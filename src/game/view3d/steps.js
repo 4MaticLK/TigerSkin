@@ -1,78 +1,69 @@
-/* How people move their feet, and how their legs are bent to stand where the feet are. A foot on the ground stays
-   where it is while the body passes over it, so nobody slides. */
+/* How people stand on their feet: the legs are bent so that the feet are where they belong (paces.js says where that
+   is while walking) and the hips where the body carries them. */
 import * as THREE from 'three';
-import { clamp, lerp } from '../engine/core.js';
 import { HIP_GAP, SHIN, THIGH } from './personBones.js';
 import { reachTo } from './reach.js';
-import { ramp } from './rig.js';
 
 export const ANKLE = 0.07; // height of the ankle when the foot is flat on the ground, in metres
 const LEG = THIGH + SHIN - 0.004; // a little short of straight
-const UP = new THREE.Vector3(0, 1, 0);
 
-// the length in metres of one stride (both feet) at a speed in metres per second
-export const strideAt = speed => clamp(0.72 + speed * 0.5, 0.72, 2.9);
-
-/* Where a foot is in its step. phase counts strides; leg is 0 (left) or 1 (right). Returns { forward, up } in metres
-   from under the hip, and pitch, how far the toe points down (negative) or up, in radians. */
-export function stepAt(phase, leg, speed) {
-  const haste = ramp(1.6, 4.5, speed);
-  const onGround = lerp(0.62, 0.38, haste); // share of a stride that a foot is down
-  const reach = strideAt(speed) * onGround;
-  const place = phase + leg * 0.5;
-  const step = place - Math.floor(place);
-  if (step < onGround) {
-    const passed = step / onGround;
-    const heelUp = ramp(0.62, 1, passed);
-    const landing = 1 - ramp(0, 0.16, passed);
-    return {
-      forward: reach * (0.5 - passed),
-      up: heelUp * 0.075,
-      pitch: landing * 0.25 - heelUp * 0.68,
-    };
-  }
-  const swing = (step - onGround) / (1 - onGround);
-  const eased = swing * swing * (3 - 2 * swing);
-  const lift = lerp(0.07, 0.26, haste);
-  return {
-    forward: reach * (eased - 0.5),
-    up: 0.075 * (1 - ramp(0, 0.4, swing)) + lift * Math.sin(swing * Math.PI),
-    pitch: lerp(-0.68, 0.25, ramp(0, 0.9, swing)),
-  };
-}
-
+const joints = [new THREE.Vector3(), new THREE.Vector3()]; // the two hip joints, from the middle of the hips
+const pelvisBack = new THREE.Quaternion();
 const target = new THREE.Vector3();
 const toward = new THREE.Vector3();
 const shinTurn = new THREE.Quaternion();
 const footTurn = new THREE.Quaternion();
 const footAngles = new THREE.Euler(0, 0, 0, 'YXZ');
 
+// how high the middle of the hips can be without pulling a foot off the ground; never higher than wanted
+function highestHips(feet, aside, wanted) {
+  return joints.reduce((height, joint, i) => {
+    if (feet[i].isInAir) return height;
+    const span = Math.hypot(feet[i].x - joint.x, feet[i].z - joint.z - aside);
+    const reach = Math.sqrt(LEG * LEG - Math.min(LEG - 0.05, span) ** 2);
+    return Math.min(height, feet[i].y + reach - joint.y);
+  }, wanted);
+}
+
 /* Stand on two feet: hips is the hips joint, legs the two of Person, feet their places, in the order of legs:
      x, y, z   the ankle, in metres, measured on the ground under the figure
      pitch     the toe down (negative) or up; toeOut: the toe turned outward
-   height is how high the hip joints would like to be; they come lower when a foot is far away. turn is the yaw of the
-   hips, hipHeight how high the hip joints are when the hips joint is at 0. */
-export function standOn(hips, legs, feet, { height, turn, hipHeight }) {
-  let lowest = height;
-  legs.forEach(({ side }, i) => {
-    const dx = feet[i].x - Math.sin(turn) * side * HIP_GAP;
-    const dz = feet[i].z - Math.cos(turn) * side * HIP_GAP;
-    const span = Math.min(LEG - 0.05, Math.hypot(dx, dz));
-    lowest = Math.min(lowest, feet[i].y + Math.sqrt(LEG * LEG - span * span));
+     isInAir   true for a foot that is being swung forward
+   The rest says how the hips are held:
+     height     how high the hip joints would like to be; they come lower when a foot is far away
+     aside      how far they are moved to the right, in metres
+     turn       their yaw (to the left) and roll (the right hip down), in radians
+     hipHeight  how high the hip joints are when the hips joint is at 0 */
+export function standOn(hips, legs, feet, { height, aside = 0, turn = 0, roll = 0, hipHeight }) {
+  hips.rotation.set(roll, turn, 0, 'YXZ');
+  joints.forEach((joint, i) => {
+    joint.set(0, 0, legs[i].side * HIP_GAP).applyQuaternion(hips.quaternion);
   });
-  hips.position.set(0, lowest - hipHeight, 0);
-  hips.rotation.set(0, turn, 0);
-  legs.forEach(({ hip, knee, foot, side }, i) => {
-    const place = feet[i];
-    const jointX = Math.sin(turn) * side * HIP_GAP;
-    const jointZ = Math.cos(turn) * side * HIP_GAP;
-    target.set(place.x - jointX, place.y - lowest, place.z - jointZ).applyAxisAngle(UP, -turn);
-    const toeTurn = -side * place.toeOut;
-    toward.set(1, 0, side * 0.12).applyAxisAngle(UP, toeTurn - turn);
-    reachTo({ upper: hip, lower: knee, lengths: [THIGH, SHIN], target, toward, bend: -1 });
-    shinTurn.setFromAxisAngle(UP, turn).multiply(hip.quaternion).multiply(knee.quaternion);
-    footAngles.set(0, toeTurn, place.pitch);
-    footTurn.setFromEuler(footAngles);
-    foot.quaternion.copy(shinTurn.invert().multiply(footTurn));
+  const middle = highestHips(feet, aside, height);
+  // the hips joint itself is on the ground, hipHeight below the middle of the hips
+  hips.position.set(0, -hipHeight, 0).applyQuaternion(hips.quaternion);
+  hips.position.y += middle;
+  hips.position.z += aside;
+  pelvisBack.copy(hips.quaternion).invert();
+  legs.forEach((leg, i) => {
+    const joint = joints[i];
+    target.set(feet[i].x - joint.x, feet[i].y - middle - joint.y, feet[i].z - joint.z - aside);
+    bendLeg(leg, feet[i], hips.quaternion);
   });
+}
+
+// bend one leg so that the ankle comes to target (from the hip joint), the knee over the toe and the foot as it lies
+function bendLeg({ hip, knee, foot, side }, place, pelvis) {
+  const toeTurn = -side * place.toeOut;
+  footAngles.set(0, toeTurn, 0);
+  toward
+    .set(1, 0, side * 0.12)
+    .applyEuler(footAngles)
+    .applyQuaternion(pelvisBack);
+  target.applyQuaternion(pelvisBack);
+  reachTo({ upper: hip, lower: knee, lengths: [THIGH, SHIN], target, toward, bend: -1 });
+  shinTurn.copy(pelvis).multiply(hip.quaternion).multiply(knee.quaternion);
+  footAngles.set(0, toeTurn, place.pitch);
+  footTurn.setFromEuler(footAngles);
+  foot.quaternion.copy(shinTurn.invert().multiply(footTurn));
 }

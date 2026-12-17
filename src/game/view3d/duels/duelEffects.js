@@ -6,7 +6,7 @@
    seen here once, when it is new, and given a twin in metres that lives the same time. */
 import * as THREE from 'three';
 import { THEMES } from '../../engine/paint.js';
-import { stageHeight, stageX } from '../measure.js';
+import { STAGE_PIXELS_PER_METRE, stageHeight, stageX } from '../measure.js';
 import { makePetals } from '../puffs.js';
 import { paintedMaterial } from '../shapes.js';
 import { Glint } from './glint.js';
@@ -51,7 +51,7 @@ export class DuelEffects {
     for (const particle of state.particles) this.twin(particle, hero.figure, foe.figure);
     this.glowing.begin();
     this.moveSparks(dt, camera.position);
-    this.moveSlashes(dt, camera.position);
+    this.moveSlashes(dt, camera);
     this.glowing.end();
     this.swooshes.update(shown, state.foe, camera.position, dt);
     const feet = foe.figure.root.position;
@@ -66,7 +66,7 @@ export class DuelEffects {
     if (this.seen.has(particle)) return;
     this.seen.add(particle);
     if (particle.k === 'dust') {
-      this.dust(stageX(particle.x), 0.05, 1);
+      this.dust(stageX(particle.x), particle.z / STAGE_PIXELS_PER_METRE, 1);
       return;
     }
     const at = this.whereBladesMeet(particle, heroFigure, foeFigure);
@@ -74,10 +74,12 @@ export class DuelEffects {
       this.slashes.push({ at, angle: particle.a, life: particle.life, age: 0 });
       return;
     }
-    const sideways = Math.sin(this.sparks.length * 12.9898) * 1.5; // spread toward and away from the camera
+    const angle = this.sparks.length * 12.9898; // the painted spark flies left or right, this one any way round
+    const along = particle.vx / STAGE_PIXELS_PER_METRE;
+    const up = -particle.vy / STAGE_PIXELS_PER_METRE;
     this.sparks.push({
       at: at.clone(),
-      speed: new THREE.Vector3(particle.vx / 100, -particle.vy / 100, sideways),
+      speed: new THREE.Vector3(Math.cos(angle) * along, up, Math.sin(angle) * along),
       life: particle.life,
       age: 0,
       color: particle.col,
@@ -86,7 +88,8 @@ export class DuelEffects {
 
   // where the two blades are closest, if they truly meet there; otherwise the point of the painted particle
   whereBladesMeet(particle, heroFigure, foeFigure) {
-    const painted = new THREE.Vector3(stageX(particle.x), stageHeight(particle.y), 0);
+    const z = particle.z / STAGE_PIXELS_PER_METRE;
+    const painted = new THREE.Vector3(stageX(particle.x), stageHeight(particle.y), z);
     if (heroFigure.isBeast || foeFigure.isBeast) return painted;
     const meet = closestBetweenBlades(heroFigure, foeFigure);
     return meet.distance < BLADES_MEET ? meet.point : painted;
@@ -107,26 +110,28 @@ export class DuelEffects {
     }
   }
 
-  // the bright line of a cut across the body, growing as it fades (like the painted one)
-  moveSlashes(dt, cameraPosition) {
+  // the bright line of a cut across the body, growing as it fades (like the painted one), square to the camera
+  moveSlashes(dt, camera) {
+    const toRight = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
     for (const slash of this.slashes) slash.age += dt;
     this.slashes = this.slashes.filter(slash => slash.age < slash.life);
     for (const slash of this.slashes) {
       const share = slash.age / slash.life;
       const half = 0.7 + 0.4 * share;
-      const along = new THREE.Vector3(Math.cos(slash.angle), -Math.sin(slash.angle), 0.25);
+      const along = toRight.clone().multiplyScalar(Math.cos(slash.angle));
+      along.y -= Math.sin(slash.angle);
       along.normalize().multiplyScalar(half);
       const start = slash.at.clone().sub(along);
       const end = slash.at.clone().add(along);
       const width = 0.05 * (1 - share) + 0.012;
-      this.glowing.line(start, slash.at, width, '#fff8e8', 0, 1 - share, cameraPosition);
-      this.glowing.line(slash.at, end, width, '#fff8e8', 1 - share, 0, cameraPosition);
+      this.glowing.line(start, slash.at, width, '#fff8e8', 0, 1 - share, camera.position);
+      this.glowing.line(slash.at, end, width, '#fff8e8', 1 - share, 0, camera.position);
     }
   }
 
   /* ---------- dust and the flash of a hit ---------- */
 
-  // a few puffs of the ground's colour at x metres; count about 1 for a step, more for a roll or a fall
+  // a few puffs of the ground's colour at x and z metres; count about 1 for a step, more for a roll or a fall
   dust(x, z, count) {
     const color = this.theme.gLight || '#c8b48a';
     for (let i = 0; i < count; i++) {

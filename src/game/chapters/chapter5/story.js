@@ -14,6 +14,7 @@ import {
   fade,
   ledger,
   narrate,
+  prepareRegion,
   say,
   shairi,
   stageWalk,
@@ -169,6 +170,7 @@ Chapters.define(5, () => {
       trees: 40,
       pal: night ? GULAN_NIGHT : GULAN_PAL,
       onFoot: true,
+      watched: night, // guards on their rounds (see WATCHED_FOOT_SCALE in view3d/walking.js)
       heroLook: mode === 'morning' ? 'avtandil' : null,
       sand: [
         {
@@ -607,6 +609,7 @@ Chapters.define(5, () => {
     );
     yield say('Avtandil', 'Go, then, and do as you think best.');
     yield stageWalk('gar', 1400);
+    yield prepareRegion('gulansharo');
     yield card(
       [
         'The gardener ran, sweating, and told his lady: "I have news: a young man has come, a merchant, the chief of a great caravan. To look at him is like looking at the sun."',
@@ -911,6 +914,7 @@ Chapters.define(5, () => {
       a.base = 'stand';
       sfx('select');
     });
+    yield prepareRegion('gulanNight');
     yield narrate('Avtandil rose, and took up a mace.');
     const choice = yield choose('Avtandil', 'She is waiting.', [
       '"To ignore this would be shameful. Give me a guide."',
@@ -946,6 +950,11 @@ Chapters.define(5, () => {
   /* ---------- the night raid (stanzas 1090-1095) ---------- */
   /* The night city remembers safe places you pass (dark, unseen, far from every guard), so that being seen by the
    city watch sends you back a little, not all the way. The Chachnagir's own sentries do not send you back: they fight. */
+  /* After the Chachnagir's death the hero is set down outside the palace gate, in the dark between the city watch and
+     the sentries (no guard saw it in 10 minutes of rounds), instead of at the palace door: the walk through the
+     garden and the gate took as long again as the way in. Being seen on the way back also returns him here at the
+     furthest. */
+  const RETURN_START = [1850, 880, Math.PI]; // map pixels, map radians
   let safeSpots = [];
   let safeT = 0;
   function raidGoal(flags) {
@@ -980,9 +989,7 @@ Chapters.define(5, () => {
       }
     }
     safeSpots = [];
-    return flags.doorDone
-      ? [1680, 1300, Math.PI]
-      : [DOORS.patman[0], DOORS.patman[1] + 25, Math.PI / 2];
+    return flags.doorDone ? RETURN_START : [DOORS.patman[0], DOORS.patman[1] + 25, Math.PI / 2];
   }
   function calmAll() {
     for (const npc of World.npcs) if (npc.patrol) npc.alert = 0;
@@ -1164,9 +1171,10 @@ Chapters.define(5, () => {
       calmAll();
       World.grace = 3;
       const player = World.player;
-      player.x = 2025;
-      player.y = 1095;
-      player.ang = -Math.PI / 2;
+      player.x = RETURN_START[0];
+      player.y = RETURN_START[1];
+      player.ang = RETURN_START[2];
+      safeSpots = []; // the spots of the way in lie behind him now
       World.snapCam();
       Music.set('night');
     });
@@ -1498,6 +1506,7 @@ Chapters.define(5, () => {
     );
     yield fade(1, 1);
     yield act(() => Stage.close());
+    yield prepareRegion('gulanMorning');
     yield card(
       [
         'Patman thought of herself again, and burned again. Avtandil kept his secret, and let her love him, for the sake of what she had given him.',

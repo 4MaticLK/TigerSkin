@@ -12,6 +12,7 @@ const StoryRun = (() => {
   const log = [];
   const errors = [];
   Story.save = () => {};
+  pauseBackups(true); // starting a chapter would otherwise copy the real save into the backups
   Story.hasSave = () => false;
   const realStart = Duel.start;
   let pendingDuel = null;

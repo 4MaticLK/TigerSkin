@@ -21,10 +21,11 @@ const CLAW = {
    on the ground under the cat */
 export function clawsAt(fighter, middle) {
   const line = fighter.atk ? fighter.atk.line : 'high';
+  const before = CLAW.before * fighter.scale;
   return new THREE.Vector3(
-    middle.x + fighter.facing * CLAW.before * fighter.scale,
+    middle.x + Math.cos(fighter.heading) * before,
     CLAW.heights[line] * fighter.scale,
-    middle.z,
+    middle.z + Math.sin(fighter.heading) * before,
   );
 }
 
@@ -33,7 +34,7 @@ export class Swooshes {
     this.streaks = new Streaks(80, { isGlowing: false });
     this.mesh = this.streaks.mesh;
     this.paths = new Map(); // figure -> [{ tip, hand }]
-    this.claw = null; // { center, facing, age }
+    this.claw = null; // { center, heading, age }
     this.wasStriking = false;
   }
 
@@ -90,7 +91,7 @@ export class Swooshes {
     const isStriking = fighter.state === 'strike';
     if (isStriking && !this.wasStriking) {
       const center = clawsAt(fighter, figure.root.position);
-      this.claw = { center, facing: fighter.facing, age: 0 };
+      this.claw = { center, heading: fighter.heading, age: 0 };
     }
     this.wasStriking = isStriking;
     if (!this.claw) return;
@@ -107,14 +108,18 @@ export class Swooshes {
     const drawn = Math.min(1, claw.age / CLAW.drawn);
     const fade = 1 - Math.max(0, (claw.age - CLAW.drawn) / (CLAW.seconds - CLAW.drawn));
     const pieces = 6;
+    const aheadX = Math.cos(claw.heading);
+    const aheadZ = Math.sin(claw.heading);
     for (let mark = -1; mark <= 1; mark++) {
       let last = null;
       for (let i = 0; i <= pieces * drawn; i++) {
         const angle = 0.9 - (1.8 * i) / pieces; // from above-behind to below-in-front, radians
+        const ahead = Math.cos(angle) * CLAW.reach * 0.6;
+        const aside = mark * 0.06;
         const point = new THREE.Vector3(
-          claw.center.x + claw.facing * Math.cos(angle) * CLAW.reach * 0.6,
+          claw.center.x + aheadX * ahead - aheadZ * aside,
           claw.center.y + Math.sin(angle) * CLAW.reach * 0.5 + mark * CLAW.spacing,
-          claw.center.z + mark * 0.06,
+          claw.center.z + aheadZ * ahead + aheadX * aside,
         );
         if (last) {
           this.streaks.line(

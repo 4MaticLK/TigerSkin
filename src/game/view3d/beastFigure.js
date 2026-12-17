@@ -22,6 +22,7 @@ const STANDING = {
   high: 1,
   wind: 0,
   roar: 0,
+  look: 0,
 };
 const HEAD_SIZES = { lion: 1.22, panther: 1.2, leopard: 1.16 }; // a big head makes a cat look like one
 const PROWL_CROUCH = 0.35;
@@ -93,7 +94,8 @@ export class BeastFigure {
 
   /* pose: the numbers of BEAST_POSE in fighter.js, and more, each from 0 to 1:
        head  held up (a high guard) or down        high  the claws go for the head (1) or for the legs (0)
-       wind  the paw is drawn back for a blow      roar  how far the mouth is open */
+       wind  the paw is drawn back for a blow      roar  how far the mouth is open
+     and look, how far the head is turned to the left, in radians */
   takePose(pose, time, dt, speed = 0) {
     this.speed = lerp(this.speed, speed, easeRate(10, dt));
     this.step += (this.speed * dt) / (this.strideLength() * this.size);
@@ -182,7 +184,7 @@ export class BeastFigure {
 
   placeHead(pose, time) {
     const { bones, angles } = this;
-    const { head, lie, roar, wind, high, paw } = pose;
+    const { head, lie, roar, wind, high, paw, look } = pose;
     const isUp = 1 - lie;
     const breathing = Math.sin(time * 2.4 + this.seed + 0.6) * 0.02;
     const raised = lerp(-0.62, 0.12, head) + roar * 0.12 + breathing;
@@ -190,8 +192,9 @@ export class BeastFigure {
     const neck = lerp(-0.15, raised - angles.chest * 0.55, isUp);
     const level = -neck - angles.chest * 0.9 + roar * lerp(0.08, 0.2, wind);
     const glance = Math.sin(time * 0.5 + this.seed) * 0.16 * isUp * (1 - Math.max(roar, paw));
-    bones.neck.rotation.z = neck;
-    bones.head.rotation.set(wind * roar * (high - 0.5) * 0.24, glance, lerp(0.1, level, isUp));
+    bones.neck.rotation.set(0, look * 0.5, neck);
+    const nod = lerp(0.1, level, isUp);
+    bones.head.rotation.set(wind * roar * (high - 0.5) * 0.24, glance + look * 0.5, nod);
     bones.jaw.rotation.z = -(roar * 0.62 + lie * 0.16);
     const isShut = (time * 0.31 + this.seed) % 1 < 0.035 || lie > 0.6;
     bones.eyes.scale.y = isShut ? 0.12 : 1;

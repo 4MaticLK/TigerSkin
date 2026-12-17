@@ -21,6 +21,7 @@ const DIM = { darkFrom: 2, darkTo: 6, dark: 0.4 }; // the paint of everything he
 const TUNNEL_HALF = 15; // metres of tunnel to each side of the stage
 const STAIR_WIDTH = 6.4;
 const STAIR_Z = -4.2; // the foot of the stair, and the face of the tunnel's back wall
+const FRONT_Z = 9; // the wall on the other side of the tunnel, behind the camera of a scene
 const STEPS = 13;
 const RISE = 0.19;
 const TREAD = 0.72;
@@ -30,6 +31,8 @@ const MOUTH = { x: 0, width: STAIR_WIDTH, spring: 2.6, kind: 'pointed' };
 const DOOR = { x: 0, width: 2.3, spring: 1.8, kind: 'round' };
 
 function passage(set, isBroken) {
+  const camera = { left: -10.6, right: 10.6, back: -3.6, front: FRONT_Z - 0.6 };
+  set.giveRoom({ back: -2.4, front: 4.4, camera });
   set.indoors({
     air: '#120c12',
     skylight: '#9a88a8',
@@ -52,8 +55,13 @@ function passage(set, isBroken) {
 
   const ground = paintStone({ ...ROCK, color: '#6a5a60', rows: 4, across: 4, seed: 6 });
   roomShell(set, {
-    size: { left: -TUNNEL_HALF, right: TUNNEL_HALF, back: STAIR_Z - 0.5, front: 9 },
+    size: { left: -TUNNEL_HALF, right: TUNNEL_HALF, back: STAIR_Z - 0.5, front: FRONT_Z },
     floor: paintedTexture(512, 512, ground, { repeat: [7, 4] }),
+    frontWall: {
+      pattern: paintedTexture(512, 512, paintStone({ ...ROCK, color: '#5c4c54' })),
+      every: 2.6,
+      height: 8,
+    },
   });
   lightTorches(set, isBroken);
 }

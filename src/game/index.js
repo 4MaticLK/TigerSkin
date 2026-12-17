@@ -12,7 +12,13 @@ import * as mini from './engine/mini.js';
 import * as field from './engine/field.js';
 import * as standoff from './engine/standoff.js';
 import * as kit from './engine/kit.js';
+import * as settings from './engine/settings.js';
+import * as difficulty from './engine/difficulty.js';
+import * as gamepad from './engine/gamepad.js';
+import * as settingsMenu from './engine/settingsMenu.js';
 import * as lang from './engine/lang.js';
+import * as saveBackup from './engine/saveBackup.js';
+import * as savesScreen from './engine/savesScreen.js';
 import './chapters/chapter2/art.js';
 import './chapters/chapter3/art.js';
 import './chapters/chapter4/art.js';
@@ -28,9 +34,11 @@ import './chapters/chapter6/story.js';
 import './chapters/chapter7/story.js';
 import * as view3d from './view3d/view3d.js';
 import * as main from './engine/main.js';
+import { mountTouchControls } from './engine/touch.js';
 
 export const { canvas } = core;
 export const { startGame, stopGame } = main;
+export { mountTouchControls };
 
 /* In development, every engine name is also readable from the console as a global (Story, World, DUELS, update...),
    the way it was before the engine became modules, so the scripts in tools/ keep working. The getters read the
@@ -48,7 +56,13 @@ if (import.meta.env.DEV) {
     field,
     standoff,
     kit,
+    settings,
+    difficulty,
+    gamepad,
+    settingsMenu,
     lang,
+    saveBackup,
+    savesScreen,
     view3d,
     main,
   ]) {
@@ -57,4 +71,6 @@ if (import.meta.env.DEV) {
       Object.defineProperty(window, name, { get: () => mod[name], configurable: true });
     }
   }
+  // the backup functions are also grouped, as main.js and the console docs call them: SaveBackup.listBackups()
+  Object.defineProperty(window, 'SaveBackup', { get: () => saveBackup, configurable: true });
 }

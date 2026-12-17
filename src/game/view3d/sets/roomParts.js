@@ -250,10 +250,11 @@ export function daisParts({ x, z, width, depth, steps = 2, rise = 0.16, color, e
 /* ---------- the shell of a room ----------
    A floor (a texture laid flat), a ceiling (painted, or none), and the two side walls. size: { left, right, back,
    front } in metres (back is the z of the back wall, front how far toward the camera the floor and side walls come).
-   The back wall is the maker's own. */
+   The back wall is the maker's own. frontWall: { pattern: a texture, every: metres for one repeat, height }, for a room
+   where duels are fought, whose camera looks every way; the camera of a scene, outside it, looks through it. */
 export function roomShell(
   set,
-  { size, floor, ceiling = null, ceilingHeight = 7, sideWalls = null },
+  { size, floor, ceiling = null, ceilingHeight = 7, sideWalls = null, frontWall = null },
 ) {
   const { left, right, back, front } = size;
   const width = right - left;
@@ -269,6 +270,14 @@ export function roomShell(
     set.scene.add(ceilingPlane);
   }
   if (sideWalls) set.add(paintedMesh(bake(sideWalls)));
+  if (frontWall) {
+    const { pattern, every, height } = frontWall;
+    pattern.repeat.set(width / every, height / every);
+    const wall = surfacePlane(width, height, pattern); // painted on one side only: from behind it is not there
+    wall.rotation.y = Math.PI;
+    wall.position.set((left + right) / 2, height / 2, front);
+    set.scene.add(wall);
+  }
 }
 
 // a ring of `count` points round a centre, for things set in a circle

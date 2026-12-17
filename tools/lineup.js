@@ -33,9 +33,10 @@ window.lineup = function (keys, poses = 'stand', bgKey = 'dusk', zoom = 0) {
         x: 0,
         facing: 1,
         pose: p,
-        state: p === 'stand' ? 'stand' : p === 'grief' ? 'grief' : p === 'kneel' ? 'kneel' : 'idle',
+        // a state that keeps the pose given: guard poses come from the fighter's own guard otherwise
+        state: ['grief', 'kneel'].includes(p) ? p : 'stand',
       });
-      f.pose = { ...P[p] };
+      f.pose = { ...POSES[p] };
       ctx.save();
       ctx.translate(((col + 0.5) * W) / per, row * 330 * sc + top);
       ctx.scale(sc, sc);

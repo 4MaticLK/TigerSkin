@@ -8,7 +8,8 @@ import { polyDist } from '../engine/world.js';
 import { makeCliffs } from './cliffs.js';
 import { makeFarLand } from './farLand.js';
 import { addBrushDetail } from './groundGrain.js';
-import { paintGround } from './groundPaint.js';
+import { paintGroundInSteps } from './groundPaint.js';
+import { finish } from './longJobs.js';
 import { smoothstep, toMetres } from './measure.js';
 import { FLOWER_BED, findPads, padDistance, padShare } from './pads.js';
 import { layeredNoise, smoothNoise } from './noise.js';
@@ -19,6 +20,7 @@ export { makeRiver } from './water.js';
 // land is drawn this far past the edge of the map, so the player never sees where it stops
 const MARGIN = 900; // map pixels
 const CELL = 15; // map pixels between two points of the ground's grid
+const ROWS_PER_STEP = 12; // rows of that grid measured between two steps of measureInSteps
 const SEA_WIDTH = 300; // map pixels: water at least this wide is a sea or a lake, narrower is a river
 
 // a town's clearings up to this radius (map pixels) are squares, and this share of them is paved
@@ -63,8 +65,9 @@ export class Land {
               left, top    the map point of its top left corner (0, 0 for a region)
               level        [x, y, radius]: the ground is flat and at height 0 there, for the actors to stand on
               waterLevel   the height of rivers and sea in metres (0 for a region)
-     view   its entry in REGION_VIEWS: { sky, hills, ground, trees, ... } */
-  constructor(spec, view = {}) {
+     view   its entry in REGION_VIEWS: { sky, hills, ground, trees, ... }
+     measureLater   the heights are not there until measureInSteps has been gone through (see longJobs.js) */
+  constructor(spec, view = {}, { measureLater = false } = {}) {
     this.spec = spec;
     this.view = view;
     this.seed = spec.seed || 1;
@@ -106,7 +109,8 @@ export class Land {
     for (const pad of this.pads) {
       pad.level = this.wildHeight(...(pad.levelWith || [pad.x, pad.y]));
     }
-    this.heights = this.measureHeights();
+    this.heights = new Float32Array(this.columns * this.rows); // in metres, at the points of the ground's grid
+    if (!measureLater) finish(this.measureInSteps());
   }
 
   pathDistance(x, y) {
@@ -239,16 +243,15 @@ export class Land {
     return seaward < 0 ? onLand : Math.min(onLand, floor);
   }
 
-  measureHeights() {
-    const heights = new Float32Array(this.columns * this.rows);
+  *measureInSteps() {
     for (let row = 0; row < this.rows; row++) {
+      if (row % ROWS_PER_STEP === 0) yield;
       for (let column = 0; column < this.columns; column++) {
         const x = this.left + column * CELL;
         const y = this.top + row * CELL;
-        heights[row * this.columns + column] = this.shapeHeight(x, y);
+        this.heights[row * this.columns + column] = this.shapeHeight(x, y);
       }
     }
-    return heights;
   }
 
   // the height of the drawn ground at a map point, in metres
@@ -331,6 +334,10 @@ export class Land {
 
   /* ---------- what is drawn ---------- */
   makeGround(trees) {
+    return finish(this.makeGroundInSteps(trees));
+  }
+
+  *makeGroundInSteps(trees, { isSpreadOut = false } = {}) {
     const positions = new Float32Array(this.columns * this.rows * 3);
     const pictureSpots = new Float32Array(this.columns * this.rows * 2);
     const indices = [];
@@ -351,14 +358,18 @@ export class Land {
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('uv', new THREE.BufferAttribute(pictureSpots, 2));
     geometry.setIndex(indices);
+    yield;
     geometry.computeVertexNormals();
-    const picture = new THREE.CanvasTexture(paintGround(this, trees));
+    yield;
+    const canvas = yield* paintGroundInSteps(this, trees, { isSpreadOut });
+    const picture = new THREE.CanvasTexture(canvas);
     picture.colorSpace = THREE.SRGBColorSpace;
     picture.anisotropy = 8;
     const material = new THREE.MeshLambertMaterial({ map: picture });
     addBrushDetail(material, toMetres(this.width), toMetres(this.height));
     const ground = new THREE.Mesh(geometry, material);
     ground.receiveShadow = true;
+    yield;
     ground.add(makeFarLand(this));
     return ground;
   }

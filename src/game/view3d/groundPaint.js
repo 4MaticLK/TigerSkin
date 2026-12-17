@@ -17,6 +17,7 @@ import { paintStreets } from './townPaint.js';
 
 const REGION_PICTURE_WIDTH = 4096;
 const STAGE_PICTURE_WIDTH = 2048;
+const STROKES_PER_STEP = 1500; // painted between two steps of paintGroundInSteps
 
 // how each kind of ground paints its grass strokes: how many (per map pixel), how long, and their slant
 const GRASS_STROKES = {
@@ -28,28 +29,48 @@ const GRASS_STROKES = {
   bleak: { density: 1 / 420, length: [5, 14], slant: [0, 1.6], light: 0.4 },
 };
 
-export function paintGround(land, trees) {
+/* Paints the picture and returns its canvas; a generator, so that it can be painted a little at a time (longJobs.js).
+   With isSpreadOut, for painting over many frames, the canvas is kept in ordinary memory (willReadFrequently): that is
+   slower to paint, but turning a canvas this large into a texture, which cannot be cut into steps, takes a quarter of
+   the time. */
+export function* paintGroundInSteps(land, trees, { isSpreadOut = false } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = land.isStage ? STAGE_PICTURE_WIDTH : REGION_PICTURE_WIDTH;
   canvas.height = Math.round((canvas.width * land.height) / land.width);
-  const layer = canvas.getContext('2d');
+  const layer = canvas.getContext('2d', { willReadFrequently: isSpreadOut });
   const scale = canvas.width / land.width;
   layer.scale(scale, scale);
   layer.translate(-land.left, -land.top); // from here on, paint in map pixels
+  const painting = paintLayersInSteps(land, trees, layer);
+  while (!painting.next().done) {
+    // reading a pixel has the browser paint now what it was asked for, and not all of it together at the end of the frame
+    if (isSpreadOut) layer.getImageData(0, 0, 1, 1);
+    yield;
+  }
+  return canvas;
+}
+
+function* paintLayersInSteps(land, trees, layer) {
   const random = rng(land.seed + 100);
-  paintGrass(land, layer, random);
+  yield* paintGrassInSteps(land, layer, random);
   if (land.ground === 'steppe') paintDryPatches(land, layer, random);
   if (land.ground === 'desert') paintDunes(land, layer, random);
   if (land.ground === 'bleak') paintStones(land, layer, random);
+  yield;
   paintSand(land, layer, random);
+  yield;
   if (land.ground === 'town') paintStreets(land, layer);
   else paintPaths(land, layer, random);
+  yield;
   paintBanks(land, layer, random);
+  yield;
   paintBareGround(land, layer);
+  yield;
   paintCliffFeet(land, layer, random);
+  yield;
   if (land.ground === 'snow') paintSnow(land, layer, random);
+  yield;
   paintUnderTrees(layer, trees);
-  return canvas;
 }
 
 // the dark ground under each crown, fading out
@@ -66,7 +87,7 @@ function paintUnderTrees(layer, trees) {
   }
 }
 
-function paintGrass(land, layer, random) {
+function* paintGrassInSteps(land, layer, random) {
   const palette = land.spec.pal;
   const strokes = GRASS_STROKES[land.ground] || GRASS_STROKES.meadow;
   layer.fillStyle = palette.grass[0];
@@ -74,6 +95,7 @@ function paintGrass(land, layer, random) {
   const randomX = () => land.left + random() * land.width;
   const randomY = () => land.top + random() * land.height;
   for (let i = 0; i < 190; i++) {
+    if (i % 10 === 0) yield;
     const x = randomX();
     const y = randomY();
     const r = 100 + random() * 260;
@@ -90,6 +112,7 @@ function paintGrass(land, layer, random) {
   const [shortest, longest] = strokes.length;
   const [slantFrom, slantSpread] = strokes.slant;
   for (let i = 0; i < strokeCount; i++) {
+    if (i % STROKES_PER_STEP === 0) yield;
     const x = randomX();
     const y = randomY();
     const slant = slantFrom + (random() - 0.5) * slantSpread;

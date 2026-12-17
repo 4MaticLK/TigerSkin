@@ -6,7 +6,7 @@
    The shader also hangs the skirts of coats and gowns, see DRAPE below. */
 import * as THREE from 'three';
 import { INK } from '../engine/core.js';
-import { HIP, HIP_GAP, PERSON_BONES, SHIN, THIGH } from './personBones.js';
+import { HIP, HIP_GAP, PERSON_BONES, THIGH } from './personBones.js';
 import { LIGHT_STEPS } from './shapes.js';
 import { WEAVE_SHADER } from './weaves.js';
 
@@ -16,11 +16,13 @@ const INK_WIDTH = 0.0016; // as in shapes.js: the outline is about this many rad
    A corner of a skirt hangs from the hips. When a leg moves out to where it hangs, the leg carries it along: a leg in
    front pushes the front of the skirt, a leg behind pushes its back, and the other sides go on hanging. That is worked
    out for every corner from the bones of the legs, so no knee comes through however the figure strides, kneels or sits.
-   Last of all the cloth is lifted off any leg it still lies in.
+   Cloth is heavy, so a shin that swings up behind lifts the hem only a little (HEM_LIFT); last of all the cloth is laid
+   over any leg it still lies in.
    drape.x  1 for a skirt, 0 for everything that is simply carried by its bones
    drape.y  how far (metres) the cloth over one leg is pulled along beyond the middle: little for an open coat, more for
             a gown
    drape.z  the height of the floor, which the hem spreads out on; far below for riders */
+const HEM_LIFT = 0.07; // metres
 const boneNumber = name => Object.keys(PERSON_BONES).indexOf(name).toFixed(1);
 const DRAPE_HEAD = `
 #include <skinning_pars_vertex>
@@ -52,14 +54,19 @@ vec3 hangCloth(vec3 rest) {
   float free = smoothstep(${(HIP + 0.07).toFixed(3)}, ${(HIP - 0.5).toFixed(3)}, rest.y);
   vec3 hanging = mix((drapeHips * place).xyz, (drapeSkirt * place).xyz, free);
   vec2 radial = normalize(vec2(rest.x + 0.01, rest.z));
-  vec3 outward = normalize(mat3(drapeHips) * vec3(radial.x, 0.0, radial.y));
+  vec3 away = vec3(radial.x, 0.0, radial.y);
+  vec3 outward = normalize(mat3(drapeHips) * away);
+  float size = length(drapeHips[0].xyz);
   float follows = smoothstep(${(HIP + 0.06).toFixed(3)}, ${(HIP - 0.12).toFixed(3)}, rest.y);
   float belowKnee = smoothstep(0.08, -0.08, rest.y - ${(HIP - THIGH).toFixed(3)});
   vec3 pull = vec3(0.0);
   float total = 0.0;
   for (int leg = 0; leg < 2; leg++) {
     float side = leg == 0 ? -1.0 : 1.0;
-    vec3 carried = mix(drapeThighs[leg] * place, drapeShins[leg] * place, belowKnee).xyz;
+    vec3 byThigh = (drapeThighs[leg] * place).xyz;
+    vec3 byShin = (drapeShins[leg] * place).xyz;
+    byShin.y = min(byShin.y, byThigh.y + ${HEM_LIFT.toFixed(3)} * size);
+    vec3 carried = mix(byThigh, byShin, belowKnee);
     float near = smoothstep(-drape.y, 0.05, rest.z * side);
     float pushes = smoothstep(-0.01, 0.07, dot(carried - hanging, outward));
     float share = near * pushes;
@@ -67,20 +74,20 @@ vec3 hangCloth(vec3 rest) {
     total += share;
   }
   vec3 world = hanging + follows * pull / max(1.0, total);
-  float size = length(drapeHips[0].xyz);
   for (int leg = 0; leg < 2; leg++) {
     float side = leg == 0 ? -${HIP_GAP.toFixed(3)} : ${HIP_GAP.toFixed(3)};
     vec3 hip = (drapeThighs[leg] * vec4(0.0, ${HIP.toFixed(3)}, side, 1.0)).xyz;
     vec3 knee = (drapeThighs[leg] * vec4(0.0, ${(HIP - THIGH).toFixed(3)}, side, 1.0)).xyz;
-    vec3 ankle = (drapeShins[leg] * vec4(0.0, ${(HIP - THIGH - SHIN).toFixed(3)}, side, 1.0)).xyz;
-    world = liftOff(world, mix(hip, knee, 0.3), knee, 0.1 * size, outward);
-    world = liftOff(world, knee, ankle, 0.08 * size, outward);
+    vec3 heel = (drapeShins[leg] * vec4(-0.02, 0.0, side, 1.0)).xyz;
+    // the side of the limb the cloth lies on turns with the limb: it lies on top of a calf that swings up behind
+    world = liftOff(world, mix(hip, knee, 0.3), knee, 0.1 * size, normalize(mat3(drapeThighs[leg]) * away));
+    world = liftOff(world, knee, heel, 0.08 * size, normalize(mat3(drapeShins[leg]) * away));
   }
   vec3 local = (bindMatrixInverse * vec4(world, 1.0)).xyz;
   float sunk = max(0.0, drape.z - local.y);
   local.y += sunk;
-  vec3 away = mat3(bindMatrixInverse) * outward;
-  return local + vec3(away.x, 0.0, away.z) * sunk * 0.45;
+  vec3 spread = mat3(bindMatrixInverse) * outward;
+  return local + vec3(spread.x, 0.0, spread.z) * sunk * 0.45;
 }
 vec3 clothPlace;
 vec3 clothNormal;

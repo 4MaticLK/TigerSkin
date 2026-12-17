@@ -26,9 +26,8 @@ Object.assign(LOOK, {
     ...LOOK.tariel,
     ...MAIL,
     trim: '#7a4a1e',
-    coat: 0.5,
-    cape: '#e4cf9a',
-    panther: true,
+    coat: 0.35,
+    bareArms: false,
     hat: 'helm',
     blade: '#eef2f6',
   },
@@ -159,6 +158,8 @@ Object.assign(LOOK, {
     blade: '#e0e4e8',
   },
 });
+// with his helmet raised: his hair, thrown back, became him well
+LOOK.tarielHelmetOff = { ...LOOK.tarielDevi, hat: null };
 // Nestan when they find her: she had cut the fringe from her veil, and her hair was bare (1286)
 LOOK.nestanFreed = { ...LOOK.nestanCaptive, longHair: true };
 delete LOOK.nestanFreed.hat;

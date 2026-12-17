@@ -9,6 +9,7 @@ import {
   down,
   ell,
   hit,
+  hintLine,
   keyText,
   mouse,
   rand,
@@ -17,6 +18,7 @@ import {
   wrap,
 } from './core.js';
 import { finishFrame } from './paint.js';
+import { Difficulty } from './difficulty.js';
 import { refade, unfade } from './script.js';
 import { bg } from './ui.js';
 import { ArcheryView } from '../view3d/games/archery.js';
@@ -288,6 +290,7 @@ export function makeArchery(opts) {
       b.r = 32;
       b.s = 1.25;
     }
+    b.v *= Difficulty.effects().targetSpeed; // pixels a second: the difficulty's pace for beasts that appear from now on
     b.y = b.base;
     game.beasts.push(b);
   }
@@ -642,7 +645,7 @@ export function makeArchery(opts) {
         true,
       );
       lines.forEach((l, i) => text(l, W / 2, 330 + i * 32, 22, '#ecd9b6', 'center', true));
-      text('Enter: continue', W / 2, 560, 22, '#d9a441', 'center', true);
+      text(hintLine('Enter: continue'), W / 2, 560, 22, '#d9a441', 'center', true);
     }
   }
   return game;
@@ -674,5 +677,5 @@ export function drawMiniEnd(title, lines, t) {
       y += 32;
     }
   }
-  text('Enter: continue', W / 2, Math.max(560, y + 40), 22, '#d9a441', 'center', true);
+  text(hintLine('Enter: continue'), W / 2, Math.max(560, y + 40), 22, '#d9a441', 'center', true);
 }

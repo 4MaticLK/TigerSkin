@@ -15,20 +15,22 @@ export class DuelView {
   // fight is the entry of DUELS (or one made up in the field): its bg or theme names the set
   constructor(fight) {
     this.theatre = new Theatre(fight.bg || fight.theme, { isArmed: true });
-    this.camera = new DuelCamera(this.theatre.stageCamera, this.theatre.set.cameraLimits);
+    this.camera = new DuelCamera(this.theatre.stageCamera, this.room.camera);
     this.effects = new DuelEffects(this.theatre, fight);
     this.footwork = new Map(); // fighter -> Footwork
+  }
+
+  // where the fighters may stand, and the camera go (StageSet.fightRoom)
+  get room() {
+    return this.theatre.set.fightRoom;
   }
 
   /* state: { player, foe, scene: 'intro' | 'fight' | 'end', sceneT, slowT, shake, endInfo, particles }, from duel.js.
      dt: game seconds (slowed when the fight is); realDt: seconds */
   update(state, dt, realDt = dt) {
-    const fighters = [state.player, state.foe];
-    const steps = fighters.map(fighter => this.footworkOf(fighter));
-    steps.forEach((footwork, i) => {
-      const isFootDown = footwork.beforePose(dt, state.endInfo);
-      if (isFootDown) this.effects.dust(this.figureX(fighters[i]), footwork.standIn.depth, 1);
-    });
+    const steps = [state.player, state.foe].map(fighter => this.footworkOf(fighter));
+    const toCamera = state.player.heading + (this.camera.shoulder * Math.PI) / 2;
+    for (const footwork of steps) footwork.beforePose(dt, state.endInfo, toCamera);
     this.theatre.showFighters(
       steps.map(footwork => footwork.standIn),
       dt,
@@ -38,7 +40,9 @@ export class DuelView {
       figure: this.theatre.figures.get(footwork.standIn),
     }));
     for (const [i, { figure }] of shown.entries()) {
-      steps[i].afterPose(figure, state.endInfo, dt);
+      const isFootDown = steps[i].afterPose(figure, state.endInfo, dt);
+      const { x, z } = figure.root.position;
+      if (isFootDown) this.effects.dust(x, z, 1);
       tellPlaces(steps[i]);
     }
     this.camera.update(state, realDt);
@@ -51,13 +55,19 @@ export class DuelView {
     return this.footwork.get(fighter);
   }
 
-  figureX(fighter) {
-    return (fighter.x - W / 2) / STAGE_PIXELS_PER_METRE;
+  // the heading from the fighters to the camera, for the keys, which go by the picture
+  get bearing() {
+    return this.camera.rig.bearing;
   }
 
-  // where a point of the stage, in stage pixels, is in the picture
-  toScreen(pixelX, pixelY) {
-    return this.theatre.toScreen(pixelX, pixelY);
+  // the hero's shoulder the camera looks over: 1 the right one, -1 the left
+  get shoulder() {
+    return this.camera.shoulder;
+  }
+
+  // where a point of the stage, { x, y, z } in stage pixels, is in the picture
+  toScreen({ x, y, z }) {
+    return this.theatre.toScreen(x, y, z / STAGE_PIXELS_PER_METRE);
   }
 
   // the point in the picture just above the foe's head, for his guard mark; null if he is behind the camera

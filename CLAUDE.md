@@ -30,3 +30,4 @@ Other people read this code, so it has to be easy to read. That matters as much 
 
 - The scripts in `tools/` run in the dev server's browser console (`npm run dev`).
 - A test must never write the player's real save: replace `Story.save` with a function that does nothing first.
+  Also call `pauseBackups(true)`, or starting a chapter copies the real save into the save backups.

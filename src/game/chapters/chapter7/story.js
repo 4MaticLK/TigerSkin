@@ -10,6 +10,7 @@ import {
   fade,
   ledger,
   narrate,
+  prepareRegion,
   say,
   shairi,
   wait,
@@ -17,6 +18,7 @@ import {
 import { Fade, Stage } from '../../engine/ui.js';
 import { Kit } from '../../engine/kit.js';
 import { World } from '../../engine/world.js';
+import { View3D } from '../../view3d/view3d.js';
 /* Epilogue: Three Weddings. From Kajeti the three sworn brothers go to the King of the Seas, who makes Tariel and Nestan
    a wedding on the shore; they ride along the coast to Pridon's city, where Asmat meets them and Pridon makes them a
    second wedding; Tariel will not be refused, and goes with Avtandil to Arabia by way of the caves; he kneels to King
@@ -544,6 +546,7 @@ Chapters.define(7, () => {
     );
     yield fade(1, 1);
     yield act(() => Stage.close());
+    yield prepareRegion('coast');
     yield card(
       [
         "Those who were left behind wept, and tore their hair and beards. Patman's tears ran into the sea and made it deeper.",
@@ -570,6 +573,9 @@ Chapters.define(7, () => {
     [1600, 770],
     [RACE_END[0] + 70, 760],
   ];
+  // map pixels a second; in 3D the hero can spur his horse, and then so do they
+  const RACE_PACE = { pridon: 286, tariel: 274 };
+  const RACE_SPURRED = 1.26;
   let raceWinner = null;
   function* sceneRace() {
     yield act(() => {
@@ -624,7 +630,9 @@ Chapters.define(7, () => {
       raceUpdate.t = null;
     });
     yield narrate(
-      "Between Pridon's banners, by the road. Cross the river at the ford. Hold Shift to gallop. Ready...",
+      View3D.isOn
+        ? "Between Pridon's banners, by the road. Cross the river at the ford. Hold Shift to gallop, and press F to spur. Ready..."
+        : "Between Pridon's banners, by the road. Cross the river at the ford. Hold Shift to gallop. Ready...",
     );
     yield act(() => {
       Story.flag('racing');
@@ -634,14 +642,12 @@ Chapters.define(7, () => {
   function raceUpdate() {
     const dt = Math.min(0.05, World.t - (raceUpdate.t || World.t));
     raceUpdate.t = World.t;
-    for (const [id, sp] of [
-      ['pridon', 286],
-      ['tariel', 274],
-    ]) {
+    for (const [id, pace] of Object.entries(RACE_PACE)) {
       const n = World.npc(id);
       if (!n || n.wi == null || n.wi >= RACE_WAY.length) continue;
       const w = RACE_WAY[n.wi];
-      if (World.moveToward(n, w[0], w[1], sp, dt)) n.wi++;
+      const speed = View3D.isOn ? pace * RACE_SPURRED : pace;
+      if (World.moveToward(n, w[0], w[1], speed, dt)) n.wi++;
       if (n.x >= RACE_END[0] && !raceWinner) raceWinner = id;
     }
     if (
@@ -1113,6 +1119,7 @@ Chapters.define(7, () => {
     yield act(() => Story.flag('caveDone'));
     yield fade(1, 1);
     yield act(() => Stage.close());
+    yield prepareRegion('arabia');
     yield card(
       [
         'After many days they came to the borders of Arabia. They saw village after village, castle after castle; and the people in them were all dressed in blue and green, weeping for Avtandil.',
@@ -1136,6 +1143,7 @@ Chapters.define(7, () => {
       const player = World.player;
       player.vx = player.vy = 0;
     });
+    yield prepareRegion('arabiaMeadow');
     yield narrate(
       "When the messenger came to the king, no tongue could tell how they rejoiced. Three rays were added to the light on Tinatin's cheeks. The kettledrums beat; the knights ran for their horses. The king mounted, and his whole army with him, and rode out to meet them.",
     );
@@ -1491,6 +1499,7 @@ Chapters.define(7, () => {
     );
     yield fade(1, 1);
     yield act(() => Stage.close());
+    yield prepareRegion('india');
     yield card(
       [
         'They set out with many troops and much baggage: Tariel, Pridon and Avtandil, eighty thousand men behind them, the three riding on together, each a help to the other.',
@@ -1659,6 +1668,7 @@ Chapters.define(7, () => {
     yield act(() => Story.flag('parted'));
     yield fade(1, 1);
     yield act(() => Stage.close());
+    yield prepareRegion('arabiaHome');
     yield card(
       [
         'Pridon and Avtandil rode together a few days, until the road divided them, and each went his way weeping. Everything they had planned had turned out well.',

@@ -295,6 +295,8 @@ function rigging(deck) {
 /* The ship around the stage: plank deck at height 0, rails, masts and sails, and the sea all round, which rises and
    falls a little so the ship seems to ride it (the deck itself must stay still, under the actors' feet). */
 export function buildShipDeck(set) {
+  // all stay in front of the masts; the camera may hang over the sea and look in over the rail
+  set.giveRoom({ back: -2, front: 2.4, camera: { left: -9.4, right: 13, back: -2, front: 9 } });
   set.outdoors('sea');
   lowerMountains(set);
   const deck = new THREE.Group();

@@ -190,6 +190,9 @@ export function openCountry(
   return heightAt;
 }
 
+// the clearing between the reeds: the fighters stay out of them, and the camera too, or they would hide the fight
+const AMONG_REEDS = { back: -3, camera: { left: -8.5, right: 8.5, back: -4.6 } };
+
 // reeds along the back of the stage and down both sides, leaving the stage and the camera's side open
 function reedsAround(set, heightAt, colors, { count = 900, back = -5, seed = 7 } = {}) {
   const keepClear = (x, z) => z > back && Math.abs(x) < 9;
@@ -280,6 +283,7 @@ export const WILD_SETS = {
     set.add(makeRiders(huntersInARing(heightAt), { seed: 67 }));
   },
   reeds(set) {
+    set.giveRoom(AMONG_REEDS);
     const heightAt = openCountry(set, {
       land: 'reeds',
       sky: 'steppe',
@@ -291,6 +295,7 @@ export const WILD_SETS = {
   },
   // reeds late in the day, the sun low and red behind them
   reedsLate(set) {
+    set.giveRoom(AMONG_REEDS);
     const heightAt = openCountry(set, {
       land: 'reeds',
       sky: 'dusk',
@@ -305,6 +310,7 @@ export const WILD_SETS = {
   },
   // the army's camp at night: tents with lanterns, two fires lighting the faces
   campNight(set) {
+    set.giveRoom({ back: -3.8 }); // a fire burns at the left
     const heightAt = openCountry(set, {
       land: 'night',
       sky: 'night',

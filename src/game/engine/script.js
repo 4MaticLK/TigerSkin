@@ -1,9 +1,12 @@
 import { Music, sfx } from './core.js';
+import { configureSaveBackup, takeBackup, takeTimedBackup } from './saveBackup.js';
 import { Duel } from './duel.js';
 import { Field } from './field.js';
 import { Game } from './main.js';
 import { Card, Dialog, Fade, Overlay, PORTRAIT, Shairi, Stage, Toast } from './ui.js';
 import { World } from './world.js';
+import { Steed } from '../view3d/steed.js';
+import { View3D } from '../view3d/view3d.js';
 /* The script runner, the scene commands, and the story core shared by every chapter.
    Each chapter's story.js registers its REGIONS, DUELS and CHAPTER (its scenes and hooks) with Chapters.
    Scenes are generator functions; each `yield` hands the runner one command and waits for it to finish. */
@@ -107,6 +110,9 @@ export const act = fn => ({
     this.result = fn();
   },
 });
+/* Start getting a region ready, a little in every frame, while a card or a scene is still on show; entering it then does
+   not stop the game. Put it a few lines of talk, or one card, before the Story.enterRegion it is for. */
+export const prepareRegion = key => act(() => World.prepare(key));
 export const entity = id => (id === 'player' ? World.player : World.npc(id));
 export const walk = (id, x, y, speed = 110) => ({
   update(dt) {
@@ -231,6 +237,11 @@ export const Chapters = {
    One save holds the whole journey: the chapter you are in, its flags, the oath ledger of every chapter so far,
    and each hero's earned health (bonus), and each hero's gear and purse (kit, see kit.js). starts[n] remembers the
    ledger, bonus and kit as chapter n began, so a chapter can be replayed from its beginning. */
+// the backups are named after chapters, and the chapters register themselves after this file loads: ask when needed
+configureSaveBackup(
+  number => (Chapters.has(number) ? Chapters.list[number].CHAPTER.title : 'Chapter ' + number),
+  () => Chapters.count,
+);
 export const SAVE_KEY = 'tigersSkin.game';
 export const Story = {
   state: { chapter: 1, flags: {}, ledger: [], maxHp: 100, bonus: {}, reached: [1], starts: {} },
@@ -269,6 +280,7 @@ export const Story = {
     };
   },
   save() {
+    takeTimedBackup(); // before the write, so the copy holds the older progress
     try {
       const player = World.player;
       localStorage.setItem(
@@ -341,10 +353,12 @@ export const Story = {
     };
   },
   newGame() {
+    takeBackup('new game'); // starting over by mistake can be undone from the backups
     this.startChapter(1, { ledger: [], bonus: {} }, { reached: [], starts: {} });
   },
   /* Begin chapter n with the ledger and bonus carried in; `keep` holds the journey's reached and starts. */
   startChapter(n, carry, keep) {
+    takeBackup('chapter');
     Script.stop();
     Dialog.cur = null;
     Card.cur = null;
@@ -436,6 +450,7 @@ export const Story = {
     if (r.scene) Script.run(r.scene);
   },
   restart() {
+    takeBackup('restart');
     this.replayChapter(CHAPTER.num);
   },
   enterRegion(key, pos) {
@@ -447,6 +462,7 @@ export const Story = {
     World.npcs = [];
     CHAPTER.populate(this.state.flags, npc => World.addNpc(npc), World.key);
     Field.populate(npc => World.addNpc(npc));
+    Steed.rejoin(World);
   },
   interact(n) {
     if (n.talk) Script.run(n.talk);
@@ -455,7 +471,9 @@ export const Story = {
     const player = World.player;
     const near = (x, y, r) => Math.hypot(player.x - x, player.y - y) < r;
     const scene = CHAPTER.trigger(this.state.flags, World.key, near, player);
-    if (scene) Script.run(scene);
+    if (!scene) return;
+    Steed.fetchForScene(World, View3D.stage);
+    Script.run(scene);
   },
   objective() {
     const target = CHAPTER.objective(this.state.flags, World.key);

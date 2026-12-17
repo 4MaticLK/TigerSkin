@@ -13,6 +13,8 @@ export const WEAVES = {
   strands: 6, // hair and fur, combed along v
   stripes: 7, // bands across v, 5 cm apart
   watered: 8, // the ripples of watered steel
+  ermine: 9, // white winter fur with the small black tips of the tails sewn in rows
+  plait: 10, // a braid of hair: u across it from its middle, v along it
 };
 
 /* GLSL: the colour of the cloth at a point. base is its own colour, mark the colour of the pattern. Far away, where a
@@ -92,6 +94,32 @@ vec3 watered(vec3 base, vec3 mark, vec2 place) {
   float wave = place.y * 190.0 + sin(place.x * 300.0 + place.y * 40.0) * 1.3;
   return mix(base, mark, smoothstep(0.1, 0.8, sin(wave)) * 0.6);
 }
+/* Each tail tip hangs from its row: a round end below, thinning upward into a stroke. They sit about 9 cm apart across and
+   11 cm down, every other row moved half a step, and a little out of line, as they are sewn by hand. v grows upward. */
+vec3 ermine(vec3 base, vec3 mark, vec2 place) {
+  vec2 grid = place / vec2(0.09, 0.11);
+  grid.x += 0.5 * mod(floor(grid.y), 2.0);
+  vec2 cell = floor(grid);
+  vec2 off = fract(grid) - 0.5 - 0.14 * (vec2(weaveHash(cell), weaveHash(cell + 4.7)) - 0.5);
+  float end = inside(length((off - vec2(0.0, -0.1)) * vec2(1.0, 0.8)), 0.1);
+  float stroke = inside(abs(off.x), mix(0.055, 0.012, clamp((off.y + 0.1) / 0.3, 0.0, 1.0)));
+  stroke *= step(-0.1, off.y) * step(off.y, 0.2);
+  float tip = max(end, stroke);
+  float blur = clamp(fwidth(grid.y) * 2.5 - 0.5, 0.0, 1.0);
+  return mix(mix(base, mark, tip), mix(base, mark, 0.06), blur);
+}
+/* A braid of three strands: from the front, lobes that lean in toward the middle from each side in turn, 2.4 cm apart,
+   each lit along its middle (mark) with a dark seam between two. */
+vec3 plait(vec3 base, vec3 mark, vec2 place) {
+  float side = step(0.0, place.x);
+  float along = place.y / 0.024 + side * 0.5 + abs(place.x) / 0.03;
+  float lobe = sin(fract(along) * 3.1416);
+  float seam = inside(min(fract(along), 1.0 - fract(along)), 0.1);
+  vec3 color = mix(base, mark, 0.6 * lobe * lobe);
+  color = mix(color, base * 0.45, max(seam, inside(abs(place.x), 0.0012)));
+  float blur = clamp(fwidth(along) * 2.0 - 0.5, 0.0, 1.0);
+  return mix(color, mix(base, mark, 0.25), blur);
+}
 vec3 weaveColor(vec3 base, vec3 mark, vec3 weave) {
   int kind = int(weave.z + 0.5);
   vec3 color = base;
@@ -103,6 +131,8 @@ vec3 weaveColor(vec3 base, vec3 mark, vec3 weave) {
   else if (kind == 6) color = strands(base, mark, weave.xy);
   else if (kind == 7) color = stripes(base, mark, weave.xy);
   else if (kind == 8) color = watered(base, mark, weave.xy);
+  else if (kind == 9) color = ermine(base, mark, weave.xy);
+  else if (kind == 10) color = plait(base, mark, weave.xy);
   return color;
 }
 // the bordered edge of a coat or a veil: border.w is the distance from the edge, 1 at the width of the border

@@ -8,6 +8,7 @@ import {
   ctx,
   canvas,
   hit,
+  hintLine,
   inBox,
   panel,
   pressed,
@@ -15,16 +16,22 @@ import {
   text,
 } from './core.js';
 import { Duel } from './duel.js';
+import { pollGamepad, setPadContext } from './gamepad.js';
+import { pollTouch, setTouchContext } from './touch.js';
 import { Field } from './field.js';
 import { Kit, KitUI } from './kit.js';
 import { animate, drawFighter, makeFighter } from './fighter.js';
 import { Mini } from './mini.js';
 import { drawLeaves, finishFrame, makeLeaves, updateLeaves } from './paint.js';
 import { CHAPTER, Chapters, Script, Story } from './script.js';
+import * as SaveBackup from './saveBackup.js';
 import { Card, Dialog, Fade, Overlay, Shairi, Stage, Toast, bg } from './ui.js';
+import { SavesScreen } from './savesScreen.js';
 import { World } from './world.js';
 import { TitleTheatre, canShow3D } from '../view3d/theatre.js';
+import { View3D } from '../view3d/view3d.js';
 import { Lang, tr } from './lang.js';
+import { SettingsMenu } from './settingsMenu.js';
 /* The title screen, the main loop, and who gets to update and draw each frame. */
 
 /* The title screen shows the chapter your journey is in. Its menu: Continue, New game, and Chapters (replay any
@@ -37,6 +44,7 @@ export const Game = {
   theatre: null, // the TitleTheatre that shows them in 3D, or null when the browser has no 3D
   menu: 'main',
   confirm: null,
+  settingsOpen: false, // true while the settings screen is over the title
   saved: null,
   // show the title for the saved chapter (or the first), and remember the save for the menu
   look() {
@@ -54,6 +62,7 @@ export const Game = {
     this.sel = 0;
     this.menu = 'main';
     this.confirm = null;
+    this.settingsOpen = false;
     Script.stop();
     Mini.cur = null;
     Dialog.cur = null;
@@ -95,7 +104,13 @@ export function titleOptions() {
     });
     return opts;
   }
-  if (!save) return [{ label: 'New game', open: true, go: () => Story.newGame() }];
+  const settings = { label: 'Settings', open: true, go: openSettings };
+  if (!save) {
+    const options = [{ label: 'New game', open: true, go: () => Story.newGame() }];
+    if (hasBackups()) options.push(savesOption());
+    options.push(settings);
+    return options;
+  }
   return [
     { label: 'Continue', open: true, go: () => Story.continueGame() },
     {
@@ -116,7 +131,24 @@ export function titleOptions() {
         Game.sel = 0;
       },
     },
+    savesOption(),
+    settings,
   ];
+}
+// the title entry that opens the Saves screen; when it closes the title looks at the save again
+function savesOption() {
+  return {
+    label: 'Saves',
+    open: true,
+    go: () => SavesScreen.open(() => Game.look()),
+  };
+}
+function hasBackups() {
+  return SaveBackup.listBackups().length > 0;
+}
+function openSettings() {
+  Game.settingsOpen = true;
+  SettingsMenu.open();
 }
 export function askReplay(n) {
   const save = Game.saved;
@@ -136,6 +168,10 @@ export function updateTitle(dt) {
   for (const f of Game.demo) animate(f, dt);
   updateLeaves(titleLeaves, 0.7, dt, Game.t);
   if (Game.theatre) Game.theatre.play(Game.demo, dt);
+  if (SavesScreen.active) {
+    SavesScreen.update();
+    return;
+  }
   if (pressed('m')) Music.toggle();
   if (pressed('g') || inBox(click, W - 210, 20, 190, 44)) {
     Lang.toggle();
@@ -143,6 +179,10 @@ export function updateTitle(dt) {
     return;
   }
   if (!Music.mood) Music.set('court');
+  if (Game.settingsOpen) {
+    if (SettingsMenu.update()) Game.settingsOpen = false;
+    return;
+  }
   if (Game.confirm) {
     if (pressed('y', 'enter')) {
       sfx('ui');
@@ -240,8 +280,8 @@ export function renderTitle() {
   });
   text(
     Game.menu === 'chapters'
-      ? "Enter to play from that chapter's beginning     Esc  back"
-      : 'Enter to choose     M  music on/off',
+      ? hintLine("Enter to play from that chapter's beginning     Esc  back")
+      : hintLine('Enter to choose     M  music on/off'),
     W / 2,
     688,
     17,
@@ -259,12 +299,18 @@ export function renderTitle() {
   ctx.stroke();
   text(`G   ${Lang.other}`, W - 115, 42, 19, '#ffe2a0', 'center', true);
   ctx.globalAlpha = 1;
+  if (SavesScreen.active) SavesScreen.render();
+  if (Game.settingsOpen) {
+    ctx.fillStyle = 'rgba(10,6,4,0.65)';
+    ctx.fillRect(0, 0, W, H);
+    SettingsMenu.render();
+  }
   if (Game.confirm) {
     ctx.fillStyle = 'rgba(10,6,4,0.6)';
     ctx.fillRect(0, 0, W, H);
     panel(200, 290, 880, 150, 0.9);
     text(Game.confirm.text, W / 2, 345, 22, '#f0e2c6', 'center', true);
-    text('Y  yes      N  no', W / 2, 395, 20, '#d9a441', 'center', true);
+    text(hintLine('Y  yes      N  no'), W / 2, 395, 20, '#d9a441', 'center', true);
   }
 }
 
@@ -329,6 +375,7 @@ export function update(dt) {
   Dialog.update(dt);
   Shairi.update(dt);
   Script.update(dt);
+  View3D.keepPreparing();
 }
 export function render() {
   if (Game.mode === 'title') {
@@ -370,6 +417,8 @@ function frame(timestamp) {
   const dt = Math.min(0.05, (timestamp - last) / 1000);
   last = timestamp;
   try {
+    pollGamepad();
+    pollTouch();
     Loop.update(dt);
     Loop.render();
   } catch (err) {
@@ -378,6 +427,30 @@ function frame(timestamp) {
   clearFrameInput();
   rafId = requestAnimationFrame(frame);
 }
+// where the player is, for what the buttons of a game controller do (gamepad.js)
+function padContext() {
+  if (Game.mode === 'title' || KitUI.mode) return 'menu';
+  if (Overlay.mode === 'pause' && !SavesScreen.active) return 'pause';
+  if (Overlay.mode) return 'menu';
+  if (Shairi.cur) return 'puzzle';
+  if (Duel.active) return Duel.isAskingMercy ? 'mercy' : 'action';
+  if (Mini.cur) return 'action';
+  return 'map';
+}
+setPadContext(padContext);
+// where the player is, for which buttons a touch screen shows (touch.js); a tap moves dialogue on, so it has none
+function touchContext() {
+  if (Game.mode === 'title') return 'title';
+  if (Overlay.mode === 'pause' && !SavesScreen.active) return 'pause';
+  if (KitUI.mode || Overlay.mode) return 'menu';
+  if (Shairi.cur) return 'puzzle';
+  if (Dialog.cur || Card.cur) return 'dialogue';
+  if (Duel.active) return Duel.isAskingMercy ? 'mercy' : 'duel';
+  if (Mini.cur) return 'mini';
+  if (Script.active || Stage.active) return 'scene';
+  return 'map';
+}
+setTouchContext(touchContext);
 let started = false;
 export function startGame() {
   if (rafId) return;
@@ -404,6 +477,7 @@ export function startGame() {
       Chapters,
       Mini,
       Loop,
+      SaveBackup,
     };
   }
   unbindInput = bindInput();

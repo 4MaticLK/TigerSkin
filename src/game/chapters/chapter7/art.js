@@ -104,7 +104,17 @@ Object.assign(LOOK, {
     noSword: true,
   },
   // the three kings at the end (1522, 1556, 1569)
-  tarielKing: { ...LOOK.tariel, crown: true, cape: '#e4cf9a' },
+  // Tariel is dressed as the prince he was in India, and still wears the hide over it
+  tarielKing: {
+    ...LOOK.tarielYoung,
+    pelt: LOOK.tariel.pelt,
+    broad: LOOK.tariel.broad,
+    moustache: true,
+    coat: 0.85,
+    hat: null,
+    plume: null,
+    crown: true,
+  },
   avtandilKing: { ...LOOK.avtandil, crown: true, cape: '#d6a12e' },
   // a lord in the hills of India who would not bow to the new king (invented; the poem says only that those who
   // disputed their rule were put to the sword, 1570), and his men

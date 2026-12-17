@@ -9,6 +9,7 @@ import {
   ctx,
   ell,
   font,
+  hintLine,
   inBox,
   panel,
   pressed,
@@ -150,7 +151,7 @@ export const ITEMS = {
     desc: 'Many layers of silk. It turns a cut and lets you move like a dancer.',
     price: 160,
     stats: { guard: 0.04, speed: 0.05, focus: 0.2 },
-    look: { cloth: '#2f4f7a', clothDark: '#1f3556', trim: '#e3b85a', coat: 0.75, spots: null },
+    look: { cloth: '#2f4f7a', clothDark: '#1f3556', trim: '#e3b85a', coat: 0.75 },
   },
   lamellar: {
     kind: 'armour',
@@ -164,7 +165,6 @@ export const ITEMS = {
       clothDark: '#4e525a',
       trim: '#b08a3a',
       coat: 0.5,
-      spots: null,
     },
   },
   deviMail: {
@@ -179,7 +179,6 @@ export const ITEMS = {
       clothDark: '#5e646c',
       trim: '#d9a441',
       coat: 0.45,
-      spots: null,
     },
   },
   // helmets
@@ -372,6 +371,16 @@ export const SHOPS = {
       stock: ['mail', 'helm', 'plumed', 'khorasan', 'indianSteel', 'agate', 'turquoise', 'coral'],
       goods: ['steel', 'hide', 'silk'],
       upgrade: ['sword', 'armour'],
+    },
+  ],
+  // the army's sutler follows the camp at the border, and sells what soldiers need
+  '3/border': [
+    {
+      kind: 'trader',
+      who: "The army's sutler",
+      at: [390, 690],
+      stock: ['felt', 'quilted', 'helm', 'iron', 'agate'],
+      goods: ['steel', 'hide'],
     },
   ],
   '3/city': [
@@ -613,7 +622,7 @@ export const Kit = {
       if (!item || !item.look) continue;
       if (slot === 'sword' && (base.wood || base.noSword || base.mace)) continue;
       Object.assign(look, item.look);
-      if (slot === 'armour' && base.spots && item.look.spots === undefined) look.spots = base.spots;
+      if (slot === 'armour') look.bareArms = false; // all bought armour has sleeves
     }
     // a smith's second grade shows: gold on the hilt, gold on the coat's border
     if ((heroKit.up[gear.sword] || 0) >= 2) look.hilt = '#f0c860';
@@ -802,7 +811,7 @@ export function coinIcon(x, y, scale) {
 
 /* ---------- the gear screen (I) and the merchant's screen ----------
    Keys: W / S (or the arrows) choose, Enter or E acts, A / D change the merchant's page, Esc goes back. The mouse
-   works too: click a row to choose it, click it again to act. Keys are ignored for a moment after a screen opens,
+   works too: click a row to choose it, click it again to act, turn the wheel to move along a list. Keys are ignored for a moment after a screen opens,
    and buying gear, selling gear or paying the smith asks for a second press, so that Enter pressed to get through
    a merchant's greeting never spends the purse. */
 const C = {
@@ -814,6 +823,11 @@ const C = {
   bad: '#ff8a6a',
   sel: 'rgba(217,164,65,0.22)',
 };
+/* A list of things to choose from: the merchant's stock, what can be sold, the charms. It shows as many rows as the
+   fullest shop has things to sell; a longer list scrolls. `step` is from one row to the next, `rowHeight` the box. */
+const LIST = { x: 430, width: 400, step: 39, rowHeight: 35, shown: 11 };
+const GEAR_TOP = 150; // where the lists begin, on the gear screen and on the merchant's
+const SHOP_TOP = 160;
 export const KitUI = {
   mode: null,
   shop: null,
@@ -821,6 +835,7 @@ export const KitUI = {
   sel: 0,
   picking: null,
   pickSel: 0,
+  scroll: 0, // the first row of a long list that shows
   msg: '',
   msgT: 0,
   fig: null,
@@ -835,6 +850,7 @@ export const KitUI = {
     this.sel = 0;
     this.picking = null;
     this.pickSel = 0;
+    this.scroll = 0;
     this.msg = '';
     this.msgT = 0;
     this.lock = 0.4;
@@ -870,17 +886,17 @@ export const KitUI = {
     else this.renderShop();
     if (this.msgT > 0) {
       ctx.globalAlpha = Math.min(1, this.msgT * 2);
-      text(this.msg, W / 2, 628, 21, C.head, 'center', true);
+      text(this.msg, W / 2, 632, 20, C.head, 'center', true);
       ctx.globalAlpha = 1;
     }
   },
   // shared: move a selection, and which row the mouse clicked
   nav(n, sel) {
-    if (pressed('w', 'arrowup')) {
+    if (pressed('w', 'arrowup', 'wheelup')) {
       sfx('select');
       return (sel + n - 1) % n;
     }
-    if (pressed('s', 'arrowdown')) {
+    if (pressed('s', 'arrowdown', 'wheeldown')) {
       sfx('select');
       return (sel + 1) % n;
     }
@@ -890,6 +906,46 @@ export const KitUI = {
     if (!click) return -1;
     for (let i = 0; i < n; i++) if (inBox(click, x, y0 + i * h, w, h)) return i;
     return -1;
+  },
+  // scrolls a list no further than it must for the chosen row to show; returns the first row that shows
+  scrollTo(selected, count) {
+    const furthest = Math.max(0, count - LIST.shown);
+    const first = clamp(this.scroll, selected - LIST.shown + 1, selected);
+    this.scroll = clamp(first, 0, furthest);
+    return this.scroll;
+  },
+  listClick(top, selected, count) {
+    const first = this.scrollTo(selected, count);
+    const shown = Math.min(count, LIST.shown);
+    const clicked = this.rowClick(LIST.x, top, LIST.width, LIST.step, shown);
+    return clicked < 0 ? -1 : first + clicked;
+  },
+  // draws the rows that show, with drawRow(row, the height of its middle) for what is in each
+  renderList(rows, top, selected, drawRow) {
+    const first = this.scrollTo(selected, rows.length);
+    rows.slice(first, first + LIST.shown).forEach((row, i) => {
+      const y = top + i * LIST.step;
+      if (first + i === selected) {
+        ctx.fillStyle = C.sel;
+        ctx.beginPath();
+        ctx.roundRect(LIST.x, y, LIST.width, LIST.rowHeight, 9);
+        ctx.fill();
+      }
+      drawRow(row, y + LIST.rowHeight / 2);
+    });
+    if (rows.length > LIST.shown) this.renderScrollBar(top, first, rows.length);
+  },
+  renderScrollBar(top, first, count) {
+    const x = LIST.x + LIST.width + 6;
+    const height = LIST.shown * LIST.step - (LIST.step - LIST.rowHeight);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.beginPath();
+    ctx.roundRect(x, top, 5, height, 2.5);
+    ctx.fill();
+    ctx.fillStyle = C.gold;
+    ctx.beginPath();
+    ctx.roundRect(x, top + (height * first) / count, 5, (height * LIST.shown) / count, 2.5);
+    ctx.fill();
   },
 
   /* ----- the gear screen ----- */
@@ -908,7 +964,7 @@ export const KitUI = {
     if (this.picking) {
       const list = this.choices(this.picking);
       this.pickSel = this.nav(list.length, this.pickSel);
-      const clicked = this.rowClick(430, 150, 380, 56, list.length);
+      const clicked = this.listClick(GEAR_TOP, this.pickSel, list.length);
       if (clicked >= 0) {
         if (clicked === this.pickSel) {
           this.pick(list);
@@ -1042,35 +1098,12 @@ export const KitUI = {
       });
     } else {
       const list = this.choices(this.picking);
-      text(
-        `Choose: ${SLOT_NAME[this.picking].replace(/^[A-Z][a-z]+/, w => w.toLowerCase())}`,
-        448,
-        132,
-        17,
-        C.gold,
-        'left',
-        true,
-      );
-      list.forEach((id, i) => {
-        const y = 150 + i * 56;
+      text(`Choose: ${SLOT_NAME[this.picking]}`, 448, 132, 17, C.gold, 'left', true);
+      this.renderList(list, GEAR_TOP, this.pickSel, (id, y) => {
         const item = ITEMS[id];
         const worn = (heroKit.gear[this.picking] || null) === id;
-        if (i === this.pickSel) {
-          ctx.fillStyle = C.sel;
-          ctx.beginPath();
-          ctx.roundRect(430, y, 380, 50, 10);
-          ctx.fill();
-        }
-        text(
-          item ? item.name + this.grade(id) : '(no charm)',
-          448,
-          y + 25,
-          20,
-          C.body,
-          'left',
-          true,
-        );
-        if (worn) text('worn', 790, y + 25, 15, C.gold, 'right', true);
+        text(item ? item.name + this.grade(id) : '(no charm)', 448, y, 19, C.body, 'left', true);
+        if (worn) text('worn', 812, y, 15, C.gold, 'right', true);
       });
     }
     // what it all adds up to, and what changes
@@ -1084,11 +1117,13 @@ export const KitUI = {
       const item = ITEMS[heroKit.gear[rows[this.sel].slot]];
       if (item && !rows[this.sel].locked) this.describe(item.desc, 850, 470);
     }
-    this.goodsLine(heroKit, 110, 600);
+    this.goodsLine(heroKit, 110, 606);
     text(
-      this.picking
-        ? 'W / S  choose      Enter  wear it      Esc  back'
-        : 'W / S  choose      Enter  change      I or Esc  close',
+      hintLine(
+        this.picking
+          ? 'W / S  choose      Enter  wear it      Esc  back'
+          : 'W / S  choose      Enter  change      I or Esc  close',
+      ),
       W / 2,
       656,
       16,
@@ -1170,11 +1205,11 @@ export const KitUI = {
     rows.forEach(([label, f, k], i) => {
       const yy = y + 40 + i * 30;
       text(label, x, yy, 18, C.body, 'left', true, '', false);
-      text(f(now), x + 300, yy, 18, C.head, 'right', true, '', false);
+      text(f(now), x + 240, yy, 18, C.head, 'right', true, '', false);
       if (then && Math.abs(then[k] - now[k]) > 1e-6) {
         text(
           `→ ${f(then)}`,
-          x + 330,
+          x + 252,
           yy,
           18,
           then[k] > now[k] ? C.good : C.bad,
@@ -1261,7 +1296,7 @@ export const KitUI = {
     this.sel = Math.min(this.sel, rows.length - 1);
     this.sel = this.nav(rows.length, this.sel);
     if (this.sel !== was) this.armed = null;
-    const clicked = this.rowClick(430, 160, 400, 52, rows.length);
+    const clicked = this.listClick(SHOP_TOP, this.sel, rows.length);
     if (clicked >= 0) {
       if (clicked === this.sel) {
         this.act(rows[clicked], true);
@@ -1283,7 +1318,7 @@ export const KitUI = {
     }
     this.armed = key;
     sfx('select');
-    this.say(`${what}? Press Enter again.`);
+    this.say(hintLine(`${what}? Press Enter again.`));
     return false;
   },
   act(row, clicked) {
@@ -1426,21 +1461,15 @@ export const KitUI = {
         true,
       );
     }
-    rows.forEach((row, i) => {
-      const y = 160 + i * 52;
-      if (i === this.sel) {
-        ctx.fillStyle = C.sel;
-        ctx.beginPath();
-        ctx.roundRect(430, y, 400, 46, 10);
-        ctx.fill();
-      }
+    const selected = Math.min(this.sel, Math.max(0, rows.length - 1));
+    this.renderList(rows, SHOP_TOP, selected, (row, y) => {
       if (page === 'Smith') {
         const id = heroKit.gear[row.slot];
         const item = ITEMS[id];
         text(
           `${SLOT_NAME[row.slot]}: ${item ? item.name : '(none)'}${this.grade(id)}`,
           448,
-          y + 23,
+          y,
           18,
           C.body,
           'left',
@@ -1449,7 +1478,7 @@ export const KitUI = {
         text(
           row.up ? `→ grade ${['', 'I', 'II'][row.up.lvl + 1]}` : 'finest',
           812,
-          y + 23,
+          y,
           16,
           row.up ? (Kit.canAfford(row.up.cost) ? C.gold : C.bad) : C.dim,
           'right',
@@ -1460,7 +1489,7 @@ export const KitUI = {
       const label = row.good
         ? `${GOODS[row.good].name}${row.n ? `  ×${row.n}` : ''}`
         : ITEMS[row.id].name;
-      text(label, 448, y + 23, 19, C.body, 'left', true);
+      text(label, 448, y, 19, C.body, 'left', true);
       const owned = page === 'Buy' && row.id && Kit.owns(row.id);
       if (owned) {
         text(
@@ -1469,7 +1498,7 @@ export const KitUI = {
             ? 'worn'
             : 'owned',
           812,
-          y + 23,
+          y,
           16,
           C.gold,
           'right',
@@ -1479,7 +1508,7 @@ export const KitUI = {
         text(
           `${row.price} gold`,
           812,
-          y + 23,
+          y,
           17,
           page === 'Buy' && heroKit.gold < row.price ? C.bad : C.head,
           'right',
@@ -1548,11 +1577,13 @@ export const KitUI = {
         }
       }
     }
-    this.goodsLine(heroKit, 110, 600);
+    this.goodsLine(heroKit, 110, 606);
     text(
-      'A / D  page      W / S  choose      Enter  ' +
-        (page === 'Buy' ? 'buy (or wear)' : page === 'Sell' ? 'sell one' : 'pay the smith') +
-        '      Esc  leave',
+      hintLine(
+        'A / D  page      W / S  choose      Enter  ' +
+          (page === 'Buy' ? 'buy (or wear)' : page === 'Sell' ? 'sell one' : 'pay the smith') +
+          '      Esc  leave',
+      ),
       W / 2,
       656,
       16,

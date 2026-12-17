@@ -4,13 +4,7 @@ import * as THREE from 'three';
 import { clamp, lerp } from '../engine/core.js';
 import { BEAST_ALIAS, BEAST_POSE, POSES, poseFor } from '../engine/fighter.js';
 import { BeastFigure } from './beastFigure.js';
-import {
-  STAGE_PIXELS_PER_METRE,
-  angleBetween,
-  easeRate,
-  pixelsFromStage,
-  stageX,
-} from './measure.js';
+import { angleBetween, easeRate, pixelsFromStage, stageX } from './measure.js';
 import { Person } from './people.js';
 import {
   DEPTH_KEYS,
@@ -34,6 +28,8 @@ const POSE_RATES = {
   talk: 5,
   stand: 5,
 };
+const TURN_RATES = { scene: 9, duel: 20 }; // how quickly he turns the way he faces; in a duel the engine turns him
+const PROWL_TURN = 1.15; // radians: the most a great cat turns its side to its foe as it circles
 const LOOKS_DOWN = ['kneel', 'down', 'grief', 'broken']; // states in which he looks at nobody
 
 function poseName(fighter) {
@@ -61,8 +57,9 @@ export class FighterFigure {
     this.heading = this.wantedHeading();
     this.depth = { ...POSE_DEPTH[poseName(fighter)] };
     this.beastPose = null;
-    this.lastX = fighter.x;
+    this.lastPlace = { x: stageX(fighter.x), z: fighter.depth || 0 }; // metres
     this.speed = 0; // metres per second along the way it faces
+    this.aside = 0; // and to its right
     this.tip = new THREE.Vector3(); // the tip of the blade, in the scene, in metres
     this.hand = new THREE.Vector3(); // the hand that holds it
   }
@@ -72,18 +69,31 @@ export class FighterFigure {
     return this.look === fighter.look;
   }
 
+  // in a duel the fighter has a heading; in a scene he faces left or right
   wantedHeading() {
-    return this.fighter.facing > 0 ? this.turnOut : Math.PI - this.turnOut;
+    const { heading, facing } = this.fighter;
+    if (heading === null) return facing > 0 ? this.turnOut : Math.PI - this.turnOut;
+    return this.isBeast ? heading + this.prowlTurn() : heading;
+  }
+
+  // a great cat does not step sideways: it turns the way it circles, its eyes on its foe
+  prowlTurn() {
+    const { state, walking, vx, vz, heading } = this.fighter;
+    if (state !== 'idle' || !walking) return 0;
+    const turn = angleBetween(heading, Math.atan2(vz, vx));
+    const isGivingWay = Math.abs(turn) > 2.2;
+    return isGivingWay ? 0 : clamp(turn, -PROWL_TURN, PROWL_TURN);
   }
 
   update(time, dt) {
     const { fighter, root } = this;
-    this.measureSpeed(dt);
     root.position.set(stageX(fighter.x), 0, fighter.depth || 0);
+    this.measureSteps(dt);
     root.scale.setScalar(fighter.scale);
     this.model.fade(fighter.alpha);
     this.model.flash(clamp(fighter.flash * 3, 0, 0.6));
-    this.heading += angleBetween(this.heading, this.wantedHeading()) * easeRate(9, dt);
+    const turnRate = fighter.heading === null ? TURN_RATES.scene : TURN_RATES.duel;
+    this.heading += angleBetween(this.heading, this.wantedHeading()) * easeRate(turnRate, dt);
     root.rotation.y = -this.heading;
     if (this.isBeast) this.poseBeast(time, dt);
     else this.posePerson(time, dt);
@@ -91,13 +101,29 @@ export class FighterFigure {
   }
 
   // only steps count: a lunge or a leap carries the feet through the air
-  measureSpeed(dt) {
-    const { fighter } = this;
-    const moved = (fighter.x - this.lastX) / STAGE_PIXELS_PER_METRE / (fighter.scale || 1);
-    this.lastX = fighter.x;
-    const isStepping = fighter.walking && dt > 0 && Math.abs(moved) < 0.3;
-    const speed = isStepping ? (moved / dt) * fighter.facing : 0;
-    this.speed = lerp(this.speed, speed, easeRate(12, dt));
+  measureSteps(dt) {
+    const { fighter, root, lastPlace } = this;
+    const movedX = (root.position.x - lastPlace.x) / (fighter.scale || 1);
+    const movedZ = (root.position.z - lastPlace.z) / (fighter.scale || 1);
+    this.lastPlace = { x: root.position.x, z: root.position.z };
+    const isStepping = fighter.walking && dt > 0 && Math.hypot(movedX, movedZ) < 0.3;
+    const perSecond = isStepping ? 1 / dt : 0;
+    // in a scene he is turned out toward the camera, but he walks along the line and is shown walking straight on
+    const heading = fighter.heading === null ? this.headingOnLine() : this.heading;
+    const ahead = movedX * Math.cos(heading) + movedZ * Math.sin(heading);
+    const aside = movedZ * Math.cos(heading) - movedX * Math.sin(heading);
+    const share = easeRate(12, dt);
+    this.speed = lerp(this.speed, ahead * perSecond, share);
+    this.aside = lerp(this.aside, aside * perSecond, share);
+  }
+
+  headingOnLine() {
+    return this.fighter.facing > 0 ? 0 : Math.PI;
+  }
+
+  // how many strides it has made, for whoever wants to know when a foot comes down
+  stridesDone() {
+    return this.isBeast ? this.model.step : this.model.phase;
   }
 
   posePerson(time, dt) {
@@ -113,6 +139,7 @@ export class FighterFigure {
       depth: this.withIdleLife(depth),
       hands: this.wantedHands(),
       speed: this.speed,
+      aside: this.aside,
       mood: moodFor(fighter),
       isTalking: fighter.state === 'talk',
     });
@@ -197,6 +224,8 @@ export class FighterFigure {
     wanted.high = line === 'low' ? 0 : 1; // where the claws go
     wanted.wind = state === 'windup' ? 1 : 0; // the paw drawn back for the blow
     wanted.roar = state === 'windup' || state === 'strike' ? 1 : 0;
+    // the head stays on the foe while the body is turned aside
+    wanted.look = fighter.heading === null ? 0 : angleBetween(fighter.heading, this.heading);
     if (!this.beastPose) this.beastPose = { ...wanted };
     const speeds = { strike: 30, windup: 9, kneel: 4 };
     const share = easeRate(speeds[state] || 12, dt);

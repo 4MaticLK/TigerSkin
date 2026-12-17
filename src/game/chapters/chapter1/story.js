@@ -9,6 +9,7 @@ import {
   fade,
   focusOn,
   narrate,
+  prepareRegion,
   say,
   shairi,
   stageWalk,
@@ -652,6 +653,7 @@ Chapters.define(1, () => {
       Fade.to(1);
       Music.set('court');
     });
+    yield prepareRegion('hunt');
     yield card(
       [
         {
@@ -908,6 +910,7 @@ Chapters.define(1, () => {
     );
     yield fade(1, 0.8);
     yield act(() => Stage.close());
+    yield prepareRegion('oasis');
     yield card(
       [
         'The king gave his leave gladly, and kissed Avtandil like a son.',
@@ -1721,6 +1724,7 @@ Chapters.define(1, () => {
   }
   function* sceneYear1End() {
     yield fade(1, 0.8);
+    yield prepareRegion('heights');
     yield card(
       [
         "A year went by on the caravan roads. Avtandil asked every traveller he met, at every well and every fire. No one had seen a knight in a panther's skin.",
@@ -1982,6 +1986,7 @@ Chapters.define(1, () => {
   }
   function* sceneYear2End() {
     yield fade(1, 0.8);
+    yield prepareRegion('port');
     yield card(
       [
         "Another year went by in the mountains and on the roads beyond them. Snow came, and went, and came again. No one had seen a knight in a panther's skin.",
@@ -2203,6 +2208,7 @@ Chapters.define(1, () => {
   }
   function* sceneSearchEnd() {
     yield fade(1, 0.8);
+    yield prepareRegion('wild');
     yield card(
       [
         "He searched the whole face of the earth, asking every traveller he met. No one had seen a knight in a panther's skin.",

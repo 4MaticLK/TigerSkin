@@ -3,8 +3,11 @@ import * as THREE from 'three';
 import { makeRidge } from './mountains.js';
 import { NOISE_SHADER } from './noise.js';
 import { SKIES } from './skies.js';
+import { GraphicsQuality } from './graphicsQuality.js';
 
 const SHADOW_PICTURE = 2048;
+// metres: when the hero has moved further than this since the shadows were drawn, they would be seen to trail him
+const SHADOW_LAG = 0.08;
 
 export class Sky {
   /* name         one of SKIES
@@ -15,6 +18,8 @@ export class Sky {
     if (sunTurn !== undefined) colors.sunTurn = sunTurn;
     this.colors = colors;
     this.shadowReach = shadowReach;
+    this.shadowsAt = new THREE.Vector3(Infinity, 0, 0); // the point given to follow() when shadows were last drawn
+    this.wereShadowsDrawn = false; // in the frame before this one
     this.group = new THREE.Group();
     this.sunDirection = new THREE.Vector3(
       Math.cos(colors.sunTurn) * Math.cos(colors.sunHeight),
@@ -46,10 +51,17 @@ export class Sky {
     this.sea.value.set(x, 0, z);
   }
 
+  // for a set with a painted view (panorama in sets/views.js), which hangs in front of the sky but has no depth
+  drawFirst() {
+    this.dome.renderOrder = -10;
+  }
+
   makeSun() {
     const sun = new THREE.DirectionalLight(this.colors.sunlight, this.colors.sunStrength);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(SHADOW_PICTURE, SHADOW_PICTURE);
+    sun.shadow.autoUpdate = false; // refreshShadows says when
+    const shadowPicture = GraphicsQuality.shadowPicture(SHADOW_PICTURE);
+    sun.shadow.mapSize.set(shadowPicture, shadowPicture);
     const view = sun.shadow.camera;
     view.left = -this.shadowReach;
     view.right = this.shadowReach;
@@ -65,12 +77,29 @@ export class Sky {
   // the sun lights the whole land, but its shadows are only drawn around one point
   follow(point, cameraPosition) {
     // moving in whole steps of the shadow picture keeps the shadows' edges from shimmering
-    const step = (this.shadowReach * 2) / SHADOW_PICTURE;
+    const step = (this.shadowReach * 2) / GraphicsQuality.shadowPicture(SHADOW_PICTURE);
     const x = Math.round(point.x / step) * step;
     const z = Math.round(point.z / step) * step;
     this.sun.target.position.set(x, point.y, z);
     this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDirection, 110);
     this.dome.position.copy(cameraPosition);
+    this.refreshShadows(point);
+  }
+
+  /* Drawing the shadows is dear, as every tree near the hero is drawn once more for them. So they are drawn in every
+     second frame only, unless the hero moves fast (a trot or a gallop): then in every frame. */
+  refreshShadows(point) {
+    const isMovingFast = point.distanceTo(this.shadowsAt) > SHADOW_LAG;
+    const areDue = isMovingFast || !this.wereShadowsDrawn;
+    this.wereShadowsDrawn = areDue;
+    if (!areDue) return;
+    this.shadowsAt.copy(point);
+    this.sun.shadow.needsUpdate = true;
+  }
+
+  // everyone was put in a new place: do not show the old shadows even for one frame
+  forgetShadows() {
+    this.shadowsAt.set(Infinity, 0, 0);
   }
 
   makeDome() {
@@ -100,6 +129,7 @@ export class Sky {
         void main() {
           direction = position;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          gl_Position.z = gl_Position.w; // as far away as can be, behind everything else
         }`,
       fragmentShader: `
         uniform vec3 top;
@@ -179,7 +209,9 @@ export class Sky {
     });
     const dome = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 20), material);
     dome.frustumCulled = false;
-    dome.renderOrder = -10;
+    // drawn after everything solid, so its costly clouds are only worked out where the sky is really seen (but see
+    // drawFirst)
+    dome.renderOrder = 10;
     return dome;
   }
 

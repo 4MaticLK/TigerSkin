@@ -58,6 +58,7 @@ export function openSet(key) {
   built.delete(key);
   built.set(key, set);
   forgetOldSets();
+  if (set.sky) set.sky.forgetShadows();
   return set;
 }
 

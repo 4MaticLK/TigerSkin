@@ -11,6 +11,7 @@ import {
   focusOn,
   ledger,
   narrate,
+  prepareRegion,
   say,
   shairi,
   stageWalk,
@@ -18,6 +19,7 @@ import {
 } from '../../engine/script.js';
 import { Fade, Stage } from '../../engine/ui.js';
 import { World } from '../../engine/world.js';
+import { errandGoal, errandScene, populateErrands } from './errands.js';
 /* Chapter 3: Two Oaths. Avtandil leaves Tariel at the cave, rides home to Arabia, tells the king and Tinatin what
    he found, is refused leave to go back, writes his testament and steals away by night; then rides back to the
    caves and finds Tariel gone. Follows Rustaveli's stanzas 641-840 (Wardrop's numbering).
@@ -192,9 +194,12 @@ Chapters.define(3, () => {
     mosque: [1990, 405],
     vizier: [1610, 1125],
     home: [2300, 905],
-    gate: [650, 830],
+    gate: [1000, 830], // the west gate at night; the day city's gate stays further west, at x 620
   };
   function citySpec(night) {
+    /* By night the west wall stands 380 px nearer the middle of the city than by day: the long walk to the gate made
+       the sneak out of the city too slow, and the guards' rounds are moved by the same amount (see populate). */
+    const wallX = night ? DOORS.gate[0] : 620; // map pixels
     return {
       w: 2600,
       h: 1700,
@@ -203,6 +208,7 @@ Chapters.define(3, () => {
       trees: 34,
       pal: night ? CITY_NIGHT_PAL : CITY_PAL,
       onFoot: night,
+      watched: night, // guards on their rounds (see WATCHED_FOOT_SCALE in view3d/walking.js)
       paths: [
         [
           [0, 830],
@@ -240,16 +246,16 @@ Chapters.define(3, () => {
       cliffs: [
         {
           pts: [
-            [620, -40],
-            [620, 750],
+            [wallX, -40],
+            [wallX, 750],
           ],
           w: 34,
           wall: true,
         },
         {
           pts: [
-            [620, 910],
-            [620, 1740],
+            [wallX, 910],
+            [wallX, 1740],
           ],
           w: 34,
           wall: true,
@@ -281,8 +287,13 @@ Chapters.define(3, () => {
         { type: 'building', x: 1850, y: 160, w: 280, h: 220, domes: [[1990, 270, 78]] },
         { type: 'building', x: 2150, y: 930, w: 300, h: 220 },
         { type: 'building', x: 1450, y: 1150, w: 320, h: 220 },
-        { type: 'building', x: 750, y: 250, w: 240, h: 190 },
-        { type: 'building', x: 760, y: 1060, w: 260, h: 220 },
+        // two houses of the west quarter, which by night lies outside the wall
+        ...(night
+          ? []
+          : [
+              { type: 'building', x: 750, y: 250, w: 240, h: 190 },
+              { type: 'building', x: 760, y: 1060, w: 260, h: 220 },
+            ]),
         { type: 'building', x: 1050, y: 1400, w: 300, h: 200 },
         { type: 'building', x: 1850, y: 1330, w: 260, h: 200 },
         { type: 'building', x: 2250, y: 250, w: 220, h: 200 },
@@ -292,16 +303,17 @@ Chapters.define(3, () => {
         { type: 'fountain', x: 1350, y: 960 },
         { type: 'flowers', x: 1200, y: 1080, r: 70 },
         { type: 'flowers', x: 1500, y: 1060, r: 70 },
-        { type: 'banner', x: 590, y: 720, col: '#8e2b22' },
-        { type: 'banner', x: 590, y: 940, col: '#8e2b22' },
+        { type: 'banner', x: wallX - 30, y: 720, col: '#8e2b22' },
+        { type: 'banner', x: wallX - 30, y: 940, col: '#8e2b22' },
         { type: 'banner', x: 1260, y: 412, col: '#8e2b22' },
         { type: 'banner', x: 1440, y: 412, col: '#8e2b22' },
-        { type: 'lantern', x: 670, y: 745, r: 120 },
-        { type: 'lantern', x: 670, y: 915, r: 120 },
+        { type: 'lantern', x: wallX + 50, y: 745, r: 120 },
+        { type: 'lantern', x: wallX + 50, y: 915, r: 120 },
         { type: 'lantern', x: 1350, y: 830, r: 170 },
         { type: 'lantern', x: 1430, y: 445 },
         { type: 'lantern', x: 1610, y: 890 },
-        { type: 'lantern', x: 1000, y: 860 },
+        // by night this street lamp would stand in the gateway, so it is set a little inside the gate
+        night ? { type: 'lantern', x: wallX + 110, y: 900 } : { type: 'lantern', x: 1000, y: 860 },
         { type: 'lantern', x: 2150, y: 800 },
         { type: 'lantern', x: 1925, y: 440, r: 120 },
       ],
@@ -486,6 +498,7 @@ Chapters.define(3, () => {
     yield act(() => {
       Stage.actor('asm').base = 'kneel';
     });
+    yield prepareRegion('border');
     yield say(
       'Asmat',
       'Swear to me you will come back soon, my lord. Swear it. I do not know how long I can keep him here.',
@@ -604,6 +617,7 @@ Chapters.define(3, () => {
     yield act(() => {
       Music.set('court');
     });
+    yield prepareRegion('city');
     yield card(
       [
         'Avtandil followed on the road home. Shermadin brought the king his message, and the king said: "Now I have what I begged God for."',
@@ -975,6 +989,7 @@ Chapters.define(3, () => {
     });
     yield narrate('Then he sat down to write his testament to the king.');
     yield fade(1, 0.6);
+    yield prepareRegion('cityNight');
     yield card(
       [
         '"O king! I have stolen away, in quest of him I must seek. I cannot stay parted from him. Forgive me, and be merciful, as God is."',
@@ -1202,6 +1217,7 @@ Chapters.define(3, () => {
       fighter.alpha = 1;
       Stage.actors.push(fighter);
     });
+    yield prepareRegion('borderNight');
     yield narrate(
       'The courtiers crowded into the palace, tearing at their beards: "Darkness is on us, our sun has gone from the sky!" Then Shermadin came in, afraid and ashamed, and gave the king the testament.',
     );
@@ -1447,6 +1463,7 @@ Chapters.define(3, () => {
             },
           }),
         );
+        populateErrands(flags, add, key);
       } else if (key === 'city') {
         if (!flags.welcomed) {
           add({
@@ -1533,6 +1550,7 @@ Chapters.define(3, () => {
           ang: Math.PI,
           talk: talkWidow,
         });
+        populateErrands(flags, add, key);
         add({
           id: 'kid0',
           name: 'An orphan boy',
@@ -1589,11 +1607,11 @@ Chapters.define(3, () => {
           id: 'w2',
           name: 'Watchman',
           look: 'watchman',
-          x: 900,
+          x: 1130,
           y: 830,
           patrol: [
-            [900, 830],
-            [1200, 830],
+            [1130, 830],
+            [1330, 830],
           ],
           speed: 50,
           cone: 150,
@@ -1617,11 +1635,11 @@ Chapters.define(3, () => {
           id: 'w4',
           name: 'Watchman',
           look: 'watchman',
-          x: 730,
+          x: 1080,
           y: 690,
           patrol: [
-            [730, 690],
-            [730, 970],
+            [1080, 690],
+            [1080, 970],
           ],
           speed: 35,
           cone: 130,
@@ -1631,10 +1649,10 @@ Chapters.define(3, () => {
           id: 'w5',
           name: 'Watchman',
           look: 'watchman',
-          x: 700,
+          x: 1050,
           y: 1000,
           patrol: [
-            [700, 1000],
+            [1050, 1000],
             [1300, 1000],
           ],
           speed: 50,
@@ -1645,7 +1663,7 @@ Chapters.define(3, () => {
           id: 'shermadin',
           name: 'Shermadin',
           look: 'shermadin',
-          x: 460,
+          x: DOORS.gate[0] - 190,
           y: 800,
           ang: 0,
           ghost: true,
@@ -1654,7 +1672,7 @@ Chapters.define(3, () => {
           id: 'horse',
           name: 'Your horse',
           look: 'avtandil',
-          x: 470,
+          x: DOORS.gate[0] - 180,
           y: 860,
           ang: 0,
           mounted: true,
@@ -1677,6 +1695,8 @@ Chapters.define(3, () => {
       }
     },
     trigger(flags, key, near) {
+      const errand = errandScene(flags, key, near);
+      if (errand) return errand;
       if (key === 'border') {
         if (!flags.campDone && near(430, 780, 200)) return sceneCamp;
         if (flags.campDone && near(40, 770, 90)) return sceneLeaveCamp;
@@ -1722,6 +1742,9 @@ Chapters.define(3, () => {
       return null;
     },
     side(flags, k) {
+      // the errands (errands.js) first, one at a time; then the bout, the widow and the verse
+      const errand = errandGoal(flags, k);
+      if (errand) return errand;
       if (k === 'border' && !flags.sparDone) {
         return { text: 'Optional: a bout with the captain', x: 520, y: 880 };
       }

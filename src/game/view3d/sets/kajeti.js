@@ -354,6 +354,7 @@ export const KAJETI_SETS = {
     set.add(makeFortress('dawn'));
   },
   kajetiGate(set) {
+    set.giveRoom({ back: -2.8, camera: { back: -5 } }); // the open leaves of the gate and its wall
     set.outdoors('dusk', { sunTurn: -1.5 });
     const slope = (x, z) => -0.05 + smoothstep(-20, -60, z) * 3;
     set.add(makeGround({ heightAt: slope, colorAt: () => '#7c6870' }));

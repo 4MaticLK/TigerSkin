@@ -11,6 +11,7 @@ import {
   focusOn,
   ledger,
   narrate,
+  prepareRegion,
   say,
   shairi,
   stageWalk,
@@ -18,7 +19,7 @@ import {
   walk,
   walkAll,
 } from '../../engine/script.js';
-import { Fade, PORTRAIT, Stage } from '../../engine/ui.js';
+import { Fade, PORTRAIT, Stage, Toast } from '../../engine/ui.js';
 import { World } from '../../engine/world.js';
 /* Chapter 2: Tariel's Tale. Tariel tells Avtandil his story by the cave fire, and you play it as the young Tariel:
    the palace gardens of India, the war in Khataeti, the Khwarazmian camp by night, and the coast of Mulghazanzar.
@@ -244,9 +245,10 @@ Chapters.define(2, () => {
       w: 1800,
       h: 1300,
       seed: 61,
-      spawn: [130, 1180, -0.7],
+      spawn: [650, 1000, -0.7], // the camp's south-west corner was a long empty walk from the first guard
       trees: 26,
       onFoot: true,
+      watched: true, // guards on their rounds (see WATCHED_FOOT_SCALE in view3d/walking.js)
       pal: {
         grass: ['#3a4a3a', '#44544a', '#323f35'],
         light: '#5a6a5a',
@@ -289,6 +291,7 @@ Chapters.define(2, () => {
         [1450, 330, 230],
         [130, 1180, 150],
         [500, 1000, 120],
+        [650, 1000, 100],
         [1300, 560, 120],
       ],
       props: [
@@ -643,6 +646,7 @@ Chapters.define(2, () => {
     );
     yield fade(1, 0.8);
     yield act(() => Stage.close());
+    yield prepareRegion('garden');
     yield card(
       [
         'India was seven kingdoms. Parsadan, the great king, ruled six. My father, Saridan, ruled the seventh, and he gave it to Parsadan freely, and served him as a brother.',
@@ -835,6 +839,7 @@ Chapters.define(2, () => {
     );
     yield fade(1, 0.8);
     yield act(() => Stage.close());
+    yield prepareRegion('khataeti');
     yield card(
       [
         'I wrote to Ramaz, king of the Khatavians, bidding him come and submit to India. His answer came back proud: "Who is your king, to be lord over me? I will read no more of your letters."',
@@ -1063,6 +1068,7 @@ Chapters.define(2, () => {
   }
   function* sceneVictory() {
     yield fade(1, 1);
+    yield prepareRegion('garden');
     yield card(
       [
         'Ramaz sent one of his lords to the castles, and the governors gave them up to me without a battle. I told the people not to fear; no one would be burned out.',
@@ -1345,6 +1351,7 @@ Chapters.define(2, () => {
     );
     yield fade(1, 0.8);
     yield act(() => Stage.close());
+    yield prepareRegion('tents');
     yield card(
       [
         'The bridegroom came with a host so great the fields could not hold it. The king had tents of red satin pitched for him on the maidan.',
@@ -1365,6 +1372,11 @@ Chapters.define(2, () => {
   /* The night camp remembers safe spots the player passes (dark, unseen, far from every guard, and nearer the
    door than the last one), so that being seen sends them back a little, not to the edge of the camp. */
   const DOOR = [1450, 392];
+  /* Halfway to the door there is a fixed checkpoint: once the hero has passed it, being seen sends him back there at
+     the furthest (not to the start), even when no calm spot was found nearer the door. */
+  const CHECKPOINT = [970, 870, -0.7]; // dark, and out of every guard's round (checked over 15 minutes of rounds)
+  const CHECKPOINT_REACH = 100; // map pixels
+  let campCheckpointReached = false;
   let campSafe = [];
   let campSafeT = 0;
   function campSafeAt(x, y, calm = true) {
@@ -1385,6 +1397,12 @@ Chapters.define(2, () => {
     if (toDoor < lastToDoor - 140 && toDoor > 160 && campSafeAt(player.x, player.y)) {
       campSafe.push([player.x, player.y, player.ang]);
     }
+    const toCheckpoint = Math.hypot(player.x - CHECKPOINT[0], player.y - CHECKPOINT[1]);
+    if (!campCheckpointReached && toCheckpoint < CHECKPOINT_REACH) {
+      campCheckpointReached = true;
+      campSafe = [];
+      Toast.show('Halfway', 'If they see you now, you slip back to here, not to the start.');
+    }
   }
   function safeReturn() {
     for (let i = campSafe.length - 1; i >= 0; i--) {
@@ -1394,7 +1412,7 @@ Chapters.define(2, () => {
       }
     }
     campSafe = [];
-    return REGIONS.tents.spawn;
+    return campCheckpointReached ? CHECKPOINT : REGIONS.tents.spawn;
   }
   function* sceneCaught() {
     yield act(() => sfx('warn'));
@@ -1481,6 +1499,7 @@ Chapters.define(2, () => {
     else yield say('Asmat', 'Then I will come with you.');
     yield fade(1, 0.8);
     yield act(() => Stage.close());
+    yield prepareRegion('coast');
     yield card(
       [
         'A hundred and sixty good knights rode out with me, and Asmat. At the shore we took a ship, and for a year we cruised the sea, and let no ship pass unsearched. No one had seen her, not even in a dream.',
@@ -1971,20 +1990,6 @@ Chapters.define(2, () => {
           wait: 1.4,
         });
         add({
-          id: 'g1',
-          name: 'Guard',
-          look: 'kguard',
-          x: 860,
-          y: 690,
-          patrol: [
-            [860, 690],
-            [860, 960],
-          ],
-          speed: 50,
-          cone: 150,
-          wait: 1.2,
-        });
-        add({
           id: 'g2',
           name: 'Guard',
           look: 'kguard',
@@ -2042,6 +2047,7 @@ Chapters.define(2, () => {
           wait: 1.4,
         });
         campSafe = [];
+        campCheckpointReached = false;
         add({
           id: 'sleeper',
           name: 'Guard',

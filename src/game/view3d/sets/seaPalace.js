@@ -30,6 +30,7 @@ const STOREYS = [
 const GATE = { x: 0, width: 2.2, spring: 1.9, kind: 'pointed' };
 
 function palaceBySea(set) {
+  set.giveRoom({ back: -3.4, camera: { back: -7.6 } });
   set.outdoors('night', { sunTurn: -0.92 });
   // the moon stands behind the fighters here, so torchlight from the court has to show their faces
   faceLight(set, { color: '#ffc890', strength: 1.3, from: [-5, 4, 9] });

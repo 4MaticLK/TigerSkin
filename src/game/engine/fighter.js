@@ -11,6 +11,14 @@ import { GROUND, INK, TAU, clamp, ctx, ell, lerp } from './core.js';
    blade; metal blades are curved sabres otherwise), wood, mace (an iron mace in place of a sword), noSword.
    Gear (kit.js) may add: mail, quilt (a padded coat's stitching), hilt (the sword's guard and pommel), bladeW (a broader
    blade), watered (the ripples of watered steel).
+   Tariel's own: pelt (the panther's hide over his shoulders, with its head: { fur, furDark, belly, spots }), broad (how
+   broad the chest is, 1 for other men), bareArms (a tunic without sleeves), wraps (the colour of the cloth wound round
+   bare forearms and the shins), wildHair (long, loose and uncut).
+   Tinatin's own: mantle (an ermine mantle to the floor with a short cape of the same fur: { fur, tips, clasp }) and
+   circlet (a thin gold band in place of a crown; the colour of its one stone).
+   Nestan's own: veilHem (a veil longer than the waist: how high its hem is, in metres above the ground in 3D; here only
+   whether it is long), braids (two long braids in front of the shoulders; the colour of their ties) and pearls (strings of
+   pearls across the brow and on the breast; their colour).
    A look with beast: 'lion' or 'panther' is drawn as a great cat instead (see drawBeast). */
 
 export const POSES = {
@@ -294,20 +302,24 @@ export const LOOK = {
     noSword: true,
     horse: '#e8e2d6',
   },
-  // a crowned princess under a white veil, in a rose gown
+  /* The young queen, crowned by her father in Chapter 1. From the player's sketches and Zichy's drawings of 1881: a
+     mantle of ermine (white fur with black tail tips) over a purple gown ("the purple became her", Chapter 7), a thin
+     gold circlet with one ruby over a short veil, and her hair in two long tresses. Nestan's look is her own, in
+     chapter2/art.js. */
   tinatin: {
-    cloth: '#b8405a',
-    clothDark: '#7e2a3e',
+    cloth: '#55307e',
+    clothDark: '#361c56',
     trim: '#f0c860',
-    leg: '#7e2a3e',
-    legDark: '#5a1e2c',
+    leg: '#361c56',
+    legDark: '#24123a',
     skin: '#e2b08c',
     hair: '#1b120c',
     dress: true,
     longHair: true,
     hat: 'veil',
     veil: '#f6f0e4',
-    crown: true,
+    circlet: '#c43a3a', // the stone at the front (view3d/hats.js)
+    mantle: { fur: '#f2eee6', tips: '#16110e', clasp: '#e3b85a' }, // view3d/mantle.js
     noSword: true,
   },
   // the 1646 manuscript: a black robe and a white veil
@@ -324,19 +336,26 @@ export const LOOK = {
     veil: '#efe8d8',
     noSword: true,
   },
-  // the 1646 manuscript: a coat and a round cap of panther skin, cream with black rosettes, over orange trousers
+  /* The wild man of the cave. The poem and the 1646 manuscript give him the panther's skin and the round cap of the same
+     fur; from the painters of the last century come the whole hide with its head, the bare arms, the strips of cloth
+     wound on forearms and shins, and the loose hair. */
   tariel: {
-    cloth: '#e4cf9a',
-    clothDark: '#b9975a',
-    trim: '#7a4a1e',
-    spots: '#2a1a0c',
-    leg: '#c8621f',
-    legDark: '#8e4416',
+    cloth: '#7a4228',
+    clothDark: '#532a18',
+    trim: '#3e2414',
+    pelt: { fur: '#e4cf9a', furDark: '#b9975a', belly: '#f4e6c0', spots: '#2a1a0c' },
+    leg: '#5e4a38',
+    legDark: '#423225',
     skin: '#d4a07a',
     hair: '#1a0f08',
-    sash: '#7a4a1e',
-    boots: '#5a3a1e',
-    coat: 0.62,
+    sash: '#4a2a16',
+    boots: '#4a2e1a',
+    coat: 0,
+    broad: 1.14,
+    bareArms: true,
+    wraps: '#cdb994',
+    wildHair: true,
+    moustache: true,
     hat: 'panther',
     blade: '#d8dde2',
     horse: '#1c1714',
@@ -379,7 +398,9 @@ export function makeFighter(opts) {
   return {
     name: opts.name,
     x: opts.x, // position on the ground line, in screen pixels
+    z: 0, // duels in 3D only: position across that line, in pixels (duelGround.js)
     facing: opts.facing, // 1 faces right, -1 faces left
+    heading: null, // duels only: the way he faces, in radians (duelGround.js)
     hp: opts.hp || 100,
     maxHp: opts.hp || 100,
     comp: opts.comp || 100, // composure: his guard. Cuts wear it down; at 0 the guard breaks
@@ -390,6 +411,7 @@ export function makeFighter(opts) {
     state: opts.state || 'idle', // idle, block, windup, strike, recover, dodge, hurt, stagger, broken, kneel, down...
     t: 0, // seconds in the current state
     vx: 0, // speed along the ground, pixels per second
+    vz: 0, // duels in 3D only: speed across the line
     guard: 'high', // the line he guards: 'high' or 'low'
     line: 'high', // the line of his current cut
     pose: { ...(POSES[opts.pose] || POSES.guardHigh) }, // joint angles now, eased toward the state's pose
@@ -399,6 +421,7 @@ export function makeFighter(opts) {
     trail: [], // the last few sword-tip points, for the swoosh of a cut
     invuln: 0, // seconds left in which blows pass through him (a dodge)
     dodgeCd: 0, // seconds until he can dodge again
+    dodge: null, // his last dodge: { way: 'past' | 'round' | 'back', aside, heading, speed } (startDodge in duel.js)
     parryAt: -99, // when L was last tapped (duel time)
     lastPress: -99,
     buffer: null, // a key pressed a moment early, carried out when he is free
@@ -414,6 +437,7 @@ export function makeFighter(opts) {
     glinted: false, // foe only: this attack has shown its glint
     counter: false, // foe only: he will answer your next cut with a counter
     wantSwitch: false, // foe only: he means to change the line he guards
+    circling: { aside: 0, left: 0 }, // foe only: the way he circles (1 to his right, -1 left) and for how many seconds
     flash: 0, // seconds of white flash after being hit
     ai: opts.ai || null, // foe only: how he fights (the chapter's DUELS, or field.js ai())
     // where the sword tip, the hand and the head are on screen; drawFighter updates them every frame
@@ -738,6 +762,25 @@ function bareFoot(foot, scale, back) {
   ctx.fillStyle = back ? '#100a07' : INK;
   ell(ctx, foot.x + 5 * scale, foot.y - 2, 10 * scale, 4.5 * scale);
 }
+// strips of cloth wound round a shin or a forearm, from a little below the joint to a little above the end
+function woundCloth(joint, end, radius, color) {
+  const along = t => ({ x: lerp(joint.x, end.x, t), y: lerp(joint.y, end.y, t) });
+  paintLimb([[along(0.22), along(0.84), radius, radius * 0.84]], color);
+  const length = Math.hypot(end.x - joint.x, end.y - joint.y) || 1;
+  const across = { x: -(end.y - joint.y) / length, y: (end.x - joint.x) / length };
+  for (let t = 0.3; t < 0.84; t += 0.12) {
+    const from = along(t);
+    const to = along(t + 0.05);
+    path(
+      [
+        { x: from.x + across.x * radius * 0.9, y: from.y + across.y * radius * 0.9 },
+        { x: to.x - across.x * radius * 0.9, y: to.y - across.y * radius * 0.9 },
+      ],
+      1.3,
+      shade(color, -0.5),
+    );
+  }
+}
 // a closed hand round a hilt (or empty): a fist with a thumb on top
 function fist(h, scale, skin, dirA) {
   ctx.save();
@@ -1021,7 +1064,7 @@ export function drawFighter(fighter, ground = GROUND) {
   ctx.fillStyle = shadow;
   ell(ctx, (backFoot.x + frontFoot.x) / 2, ground + 3, 52 * scale, 10 * scale);
   // long hair falls behind everything
-  if (look.longHair) {
+  if (look.longHair || look.wildHair) {
     paintShape(
       () => {
         ctx.beginPath();
@@ -1037,18 +1080,21 @@ export function drawFighter(fighter, ground = GROUND) {
   if (look.hat === 'veil') {
     const sway = Math.sin(fighter.clock * 1.8) * 3 - fighter.vx * fighter.facing * 0.02;
     const color = look.veil || '#f2ecde';
+    // a long veil (look.veilHem) falls past the knees and spreads wider over the gown
+    const hem = look.veilHem ? lerp(hipY, ground, 0.6) : hipY + 16 * scale;
+    const spread = look.veilHem ? 1.5 : 1;
     const veilPath = () => {
       ctx.beginPath();
       ctx.moveTo(head.x + HEAD_R * 0.3, head.y - HEAD_R * 1.05);
       ctx.quadraticCurveTo(
         head.x - HEAD_R * 1.9 + sway,
         head.y - HEAD_R * 0.4,
-        head.x - HEAD_R * 1.7 + sway * 1.5,
-        hipY + 16 * scale,
+        head.x - HEAD_R * 1.7 * spread + sway * 1.5,
+        hem,
       );
       ctx.quadraticCurveTo(
         head.x - HEAD_R * 0.9 + sway,
-        hipY + 22 * scale,
+        hem + 6 * scale,
         shoulder.x - 6 * scale,
         hipY - 2 * scale,
       );
@@ -1076,8 +1122,8 @@ export function drawFighter(fighter, ground = GROUND) {
             ctx.quadraticCurveTo(
               head.x - HEAD_R * (1.1 + i * 0.25) + sway,
               head.y + HEAD_R,
-              head.x - HEAD_R * (0.6 + i * 0.35) + sway * 1.3,
-              hipY + 14 * scale,
+              head.x - HEAD_R * (0.6 + i * 0.35) * spread + sway * 1.3,
+              hem - 2 * scale,
             );
             ctx.stroke();
           }
@@ -1085,8 +1131,9 @@ export function drawFighter(fighter, ground = GROUND) {
       },
     );
   }
-  // cape
-  if (look.cape) {
+  // a cape, or the panther's hide worn like one
+  const cape = look.cape || (look.pelt && look.pelt.fur);
+  if (cape) {
     const sway = Math.sin(fighter.clock * 2.2) * 6 - fighter.vx * fighter.facing * 0.03;
     const capePath = () => {
       ctx.beginPath();
@@ -1108,14 +1155,14 @@ export function drawFighter(fighter, ground = GROUND) {
     };
     paintShape(
       capePath,
-      look.cape,
+      cape,
       { x: shoulder.x - 50 * scale, y: shoulder.y },
       { x: shoulder.x, y: shoulder.y },
       {
         line: 2.6,
         inside: () => {
-          if (look.panther) {
-            ctx.fillStyle = '#3a2410';
+          if (look.pelt) {
+            ctx.fillStyle = look.pelt.spots;
             for (let i = 0; i < 24; i++) {
               ell(
                 ctx,
@@ -1126,7 +1173,7 @@ export function drawFighter(fighter, ground = GROUND) {
               );
             }
           }
-          ctx.strokeStyle = shade(look.cape, -0.4);
+          ctx.strokeStyle = shade(cape, -0.4);
           ctx.lineWidth = 1.5;
           for (let i = 0; i < 3; i++) {
             ctx.beginPath();
@@ -1143,6 +1190,7 @@ export function drawFighter(fighter, ground = GROUND) {
       },
     );
   }
+  if (look.mantle) drawMantle(fighter, look.mantle, shoulder, ground, scale);
   // the far leg and arm, in shadow
   const legSegs = (k, foot, boots) =>
     boots
@@ -1159,14 +1207,16 @@ export function drawFighter(fighter, ground = GROUND) {
   });
   if (look.boots) bootFoot(backKnee, backFoot, scale, look, true);
   else bareFoot(backFoot, scale, true);
+  if (look.wraps) woundCloth(backKnee, backFoot, 8 * scale, shade(look.wraps, -0.2));
   paintLimb(
     [
       [shoulder, offElbow, 7.5 * scale, 6 * scale],
       [offElbow, offHand, 6 * scale, 4.8 * scale],
     ],
-    look.clothDark,
+    look.bareArms ? shade(look.skin, -0.15) : look.clothDark,
     { spots: look.spots, s: scale },
   );
+  if (look.bareArms) woundCloth(offElbow, offHand, 6.4 * scale, shade(look.wraps, -0.15));
   fist(
     offHand,
     scale,
@@ -1188,6 +1238,7 @@ export function drawFighter(fighter, ground = GROUND) {
   ctx.stroke();
   if (look.boots) bootFoot(frontKnee, frontFoot, scale, look, false);
   else bareFoot(frontFoot, scale, false);
+  if (look.wraps) woundCloth(frontKnee, frontFoot, 8.4 * scale, look.wraps);
   const hipFront = bodyPoint(0, 12 * scale);
   const hipBack = bodyPoint(0, -12 * scale);
   // the skirt of the coat: a gown to the ground, a long coat that swings with the legs, or a tunic to the knee
@@ -1476,6 +1527,9 @@ export function drawFighter(fighter, ground = GROUND) {
     look.skin,
     { dark: shade(look.skin, -0.4) },
   );
+  if (look.mantle) drawFurCape(look.mantle, shoulder, scale);
+  if (look.braids) drawBraid(look, head, bodyPoint, TORSO, scale);
+  if (look.pearls) drawPearls(look.pearls, bodyPoint, TORSO, scale);
   ctx.save();
   ctx.translate(head.x, head.y);
   ctx.rotate(pose.lean * 0.5);
@@ -1488,10 +1542,12 @@ export function drawFighter(fighter, ground = GROUND) {
       [shoulder, swordElbow, 7.8 * scale, 6.2 * scale],
       [swordElbow, hand, 6.2 * scale, 5 * scale],
     ],
-    look.cloth,
-    { dark: look.clothDark, spots: look.spots, s: scale },
+    look.bareArms ? look.skin : look.cloth,
+    { dark: look.bareArms ? null : look.clothDark, spots: look.spots, s: scale },
   );
-  {
+  if (look.bareArms) {
+    woundCloth(swordElbow, hand, 6.6 * scale, look.wraps);
+  } else {
     // the cuff at the wrist
     const cf = { x: lerp(swordElbow.x, hand.x, 0.78), y: lerp(swordElbow.y, hand.y, 0.78) };
     const dx = hand.x - swordElbow.x;
@@ -1672,6 +1728,191 @@ function drawBlade(fighter, look, scale, hand, tip, swA) {
     hilt,
   );
 }
+/* ---------- Nestan's braid (look.braids) and pearls (look.pearls); in 3D they are view3d/drapes.js and jewels.js ---------- */
+// a point on the curve from start through pull to end, at a share of the way (0 to 1)
+function onCurve(start, pull, end, share) {
+  const rest = 1 - share;
+  return {
+    x: rest * rest * start.x + 2 * rest * share * pull.x + share * share * end.x,
+    y: rest * rest * start.y + 2 * rest * share * pull.y + share * share * end.y,
+  };
+}
+
+// the near braid, from behind the ear over the shoulder and down the front to the waist, tied with gold
+function drawBraid(look, head, bodyPoint, torso, scale) {
+  const top = { x: head.x - 2 * scale, y: head.y + 6 * scale };
+  // over the shoulder, a little behind the front of the chest, where the pearls hang
+  const pull = bodyPoint(torso * 0.92, 13 * scale);
+  const end = bodyPoint(torso * 0.12, 12 * scale);
+  const points = [];
+  for (let i = 0; i <= 12; i++) points.push(onCurve(top, pull, end, i / 12));
+  path(points, 8.5 * scale, INK);
+  path(points, 6 * scale, look.hair);
+  // the plait: a short slanted stroke at each crossing of the strands
+  ctx.strokeStyle = shade(look.hair, 0.5);
+  ctx.lineWidth = 1.2 * scale;
+  for (let i = 2; i < 12; i++) {
+    const point = points[i];
+    const side = i % 2 ? 1 : -1;
+    ctx.beginPath();
+    ctx.moveTo(point.x - 2.4 * scale, point.y - side * 1.6 * scale);
+    ctx.lineTo(point.x + 2.4 * scale, point.y + side * 1.6 * scale);
+    ctx.stroke();
+  }
+  ctx.fillStyle = look.braids;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.ellipse(end.x, end.y, 4 * scale, 2.6 * scale, 0, 0, TAU);
+  ctx.fill();
+  ctx.stroke();
+}
+
+// two strings of pearls down the front of the chest, the longer one with a gold pendant
+function drawPearls(color, bodyPoint, torso, scale) {
+  const strings = [
+    [
+      bodyPoint(torso * 0.99, 4 * scale),
+      bodyPoint(torso * 0.9, 13 * scale),
+      bodyPoint(torso * 0.7, 16 * scale),
+    ],
+    [
+      bodyPoint(torso * 0.99, 3 * scale),
+      bodyPoint(torso * 0.75, 20 * scale),
+      bodyPoint(torso * 0.34, 14 * scale),
+    ],
+  ];
+  ctx.fillStyle = color;
+  ctx.strokeStyle = shade(color, -0.45);
+  ctx.lineWidth = 0.8;
+  for (const [from, pull, to] of strings) {
+    for (let i = 0; i <= 8; i++) {
+      const pearl = onCurve(from, pull, to, i / 8);
+      ctx.beginPath();
+      ctx.arc(pearl.x, pearl.y, 1.4 * scale, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  const pendant = strings[1][2];
+  ctx.fillStyle = '#e3b85a';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.ellipse(pendant.x, pendant.y + 4 * scale, 2.6 * scale, 4.2 * scale, 0, 0, TAU);
+  ctx.fill();
+  ctx.stroke();
+}
+
+/* ---------- Tinatin's ermine (look.mantle) and circlet (look.circlet); in 3D they are view3d/mantle.js and hats.js ---------- */
+// the black tail tips of ermine, in rows across a box (left, top, width, height in pixels); the caller clips them
+function ermineTips(left, top, width, height, color, scale) {
+  const across = 11 * scale; // pixels between two tips in a row
+  const down = 13 * scale; // pixels between two rows
+  ctx.fillStyle = color;
+  for (let row = 0; row * down < height; row++) {
+    const shift = (row % 2) * across * 0.5;
+    for (let x = left + shift; x < left + width; x += across) {
+      const y = top + row * down;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 3.2 * scale);
+      ctx.quadraticCurveTo(x + 2 * scale, y + 1 * scale, x, y + 2.4 * scale);
+      ctx.quadraticCurveTo(x - 2 * scale, y + 1 * scale, x, y - 3.2 * scale);
+      ctx.fill();
+    }
+  }
+}
+
+// the long mantle, behind the body from the shoulders to the floor
+function drawMantle(fighter, mantle, shoulder, ground, scale) {
+  const sway = Math.sin(fighter.clock * 1.6) * 3 - fighter.vx * fighter.facing * 0.02;
+  const mantlePath = () => {
+    ctx.beginPath();
+    ctx.moveTo(shoulder.x + 6 * scale, shoulder.y - 2 * scale);
+    ctx.quadraticCurveTo(
+      shoulder.x - 34 * scale + sway,
+      shoulder.y + 40 * scale,
+      shoulder.x - 52 * scale + sway * 1.5,
+      ground,
+    );
+    ctx.lineTo(shoulder.x + 10 * scale, ground);
+    ctx.quadraticCurveTo(
+      shoulder.x - 6 * scale,
+      shoulder.y + 60 * scale,
+      shoulder.x + 10 * scale,
+      shoulder.y + 8 * scale,
+    );
+    ctx.closePath();
+  };
+  const top = shoulder.y - 4 * scale;
+  paintShape(
+    mantlePath,
+    mantle.fur,
+    { x: shoulder.x - 50 * scale, y: shoulder.y },
+    { x: shoulder.x + 10 * scale, y: shoulder.y },
+    {
+      line: 2.4,
+      inside: () =>
+        ermineTips(shoulder.x - 70 * scale, top, 90 * scale, ground - top, mantle.tips, scale),
+    },
+  );
+}
+
+// the short cape of the same fur over the shoulders, in front of the body
+function drawFurCape(mantle, shoulder, scale) {
+  const capePath = () => {
+    ctx.beginPath();
+    ctx.ellipse(
+      shoulder.x - 2 * scale,
+      shoulder.y + 9 * scale,
+      21 * scale,
+      15 * scale,
+      0.1,
+      0,
+      TAU,
+    );
+  };
+  paintShape(
+    capePath,
+    mantle.fur,
+    { x: shoulder.x - 20 * scale, y: shoulder.y },
+    { x: shoulder.x + 20 * scale, y: shoulder.y },
+    {
+      line: 2.2,
+      inside: () =>
+        ermineTips(
+          shoulder.x - 24 * scale,
+          shoulder.y + 2 * scale,
+          48 * scale,
+          26 * scale,
+          mantle.tips,
+          scale,
+        ),
+    },
+  );
+  ctx.fillStyle = mantle.clasp;
+  ell(ctx, shoulder.x + 16 * scale, shoulder.y + 2 * scale, 2.6 * scale, 2.6 * scale);
+}
+
+// a thin gold band across the brow, with one stone at the front; drawn in the head's own frame
+function drawCirclet(stone, headR, scale) {
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 4.4 * scale;
+  ctx.beginPath();
+  ctx.ellipse(0, -headR * 0.5, headR * 1.02, headR * 0.26, -0.18, Math.PI * 0.95, Math.PI * 2.05);
+  ctx.stroke();
+  ctx.strokeStyle = '#e3b85a';
+  ctx.lineWidth = 2.2 * scale;
+  ctx.stroke();
+  ctx.fillStyle = stone;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.ellipse(headR * 0.9, -headR * 0.68, 2.2 * scale, 2.8 * scale, 0, 0, TAU);
+  ctx.fill();
+  ctx.stroke();
+}
+
 // hats and crowns, in the head's own frame (head centre at 0, 0)
 function drawHat(fighter, look, headR, scale) {
   const hd = { x: 0, y: 0 };
@@ -1781,15 +2022,18 @@ function drawHat(fighter, look, headR, scale) {
       );
       ctx.closePath();
     };
-    const base = look.spots ? look.cloth : '#c8953f';
-    const dots = look.spots || '#3a2410';
+    const { fur, furDark, spots } = look.pelt || {
+      fur: look.spots ? look.cloth : '#c8953f',
+      furDark: look.clothDark || '#8a6a3a',
+      spots: look.spots || '#3a2410',
+    };
     paintShape(
       cap,
-      base,
+      fur,
       { x: -headR, y: -headR },
       { x: headR, y: -headR * 1.5 },
       {
-        dark: look.clothDark || '#8a6a3a',
+        dark: furDark,
         inside: () =>
           rosettes(
             hd.x,
@@ -1799,8 +2043,8 @@ function drawHat(fighter, look, headR, scale) {
             hd.x + headR + 4,
             hd.y - headR * 0.3,
             scale * 0.8,
-            dots,
-            look.clothDark || '#8a6a3a',
+            spots,
+            furDark,
           ),
       },
     );
@@ -1813,7 +2057,7 @@ function drawHat(fighter, look, headR, scale) {
           2.2 * scale,
         ],
       ],
-      look.clothDark || '#8a6a3a',
+      furDark,
     );
   } else if (look.hat === 'turban') {
     // a full wrapped turban; a jewel and an upright feather (the aigrette) for those who wear one
@@ -1968,6 +2212,7 @@ function drawHat(fighter, look, headR, scale) {
       { line: 2 },
     );
   }
+  if (look.circlet) drawCirclet(look.circlet, headR, scale);
   if (look.crown) {
     const cy = hd.y - headR * 0.78;
     const crown = () => {

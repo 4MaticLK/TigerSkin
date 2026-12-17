@@ -237,6 +237,8 @@ function mirrorTable({ frame, rose }) {
    on the water, and the night wind moves the curtains. A disordered bed to the left, wine on a table. The middle of the
    floor is bare for the duel. */
 function chachnagirRoom(set) {
+  const camera = { left: -9.2, right: 9.2, back: -2.6, front: 7.4, top: 4.6 };
+  set.giveRoom({ left: -6, right: 6, back: -1.6, front: 4.2, camera }); // clear of the bed and the table
   const back = -5.2;
   const side = 10;
   const height = 5.2;
@@ -367,10 +369,11 @@ function chachnagirRoom(set) {
   const floor = paintedTexture(512, 512, slabs, { repeat: [5, 4] });
   const ceiling = paintedTexture(256, 256, paintBoards({ wood: '#3a1c1c' }), { repeat: [5, 4] });
   roomShell(set, {
-    size: { left: -side, right: side, back, front: 9 },
+    size: { left: -side, right: side, back, front: 8 },
     floor,
     ceiling,
     ceilingHeight: height,
+    frontWall: { pattern: paintedTexture(256, 256, paintFlowerNet(silk)), every: 0.9, height },
   });
   const rugColors = {
     field: '#5a1a30',

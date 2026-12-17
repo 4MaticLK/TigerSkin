@@ -1,5 +1,5 @@
 import { drawFrontReeds } from '../chapter4/art.js';
-import { Music, TAU, clamp, down, sfx } from '../../engine/core.js';
+import { Music, TAU, clamp, sfx } from '../../engine/core.js';
 import { LOOK } from '../../engine/fighter.js';
 import {
   Chapters,
@@ -11,13 +11,14 @@ import {
   fade,
   ledger,
   narrate,
+  prepareRegion,
   say,
   shairi,
   stageWalk,
   wait,
   walk,
 } from '../../engine/script.js';
-import { Fade, PORTRAIT, Stage } from '../../engine/ui.js';
+import { Fade, PORTRAIT, Stage, Toast } from '../../engine/ui.js';
 import { Kit } from '../../engine/kit.js';
 import { World } from '../../engine/world.js';
 /* Chapter 6: Kajeti. Avtandil comes back across the sea, killing beasts in the reeds; finds Tariel at the edge of the
@@ -203,8 +204,13 @@ Chapters.define(6, () => {
       { type: 'fire', x: 1500, y: 1000 },
     ],
   };
+  /* At night the camp and the start lie 480 px closer to the walls than at dawn: the walk there and back was most of the
+     scouting, and a sneak is only fun while guards are near. */
+  const NIGHT_CAMP_SHIFT = 480; // map pixels
+  const NIGHT_START_X = 330 + NIGHT_CAMP_SHIFT;
   function kajetiSpec(mode) {
     const night = mode === 'night';
+    const camp = night ? NIGHT_CAMP_SHIFT : 0; // map pixels the camp lies east of its place at dawn
     const props = [
       // inside the walls: the city, and the high rock with the castle on it (seen over the wall)
       { type: 'building', x: 1600, y: 320, w: 200, h: 160 },
@@ -225,9 +231,9 @@ Chapters.define(6, () => {
       },
       { type: 'banner', x: 1960, y: 690, col: '#7a2a22' },
       { type: 'banner', x: 2040, y: 690, col: '#7a2a22' },
-      // where Pridon's three hundred lie hidden, west, among trees
-      { type: 'bedroll', x: 260, y: 760, a: 0.2, col: '#3a5a8a' },
-      { type: 'bedroll', x: 320, y: 840, a: -0.3, col: '#3a5a8a' },
+      // where Pridon's three hundred lie hidden, west, among trees (at night nearer the walls, to shorten the sneak)
+      { type: 'bedroll', x: 260 + camp, y: 760, a: 0.2, col: '#3a5a8a' },
+      { type: 'bedroll', x: 320 + camp, y: 840, a: -0.3, col: '#3a5a8a' },
     ];
     if (night) {
       props.push(
@@ -243,9 +249,10 @@ Chapters.define(6, () => {
       w: 2600,
       h: 1600,
       seed: 261,
-      spawn: night ? [330, 800, 0] : [330, 800, 0],
+      spawn: night ? [NIGHT_START_X, 800, 0] : [330, 800, 0],
       trees: 34,
       onFoot: night,
+      watched: night, // guards on their rounds (see WATCHED_FOOT_SCALE in view3d/walking.js)
       heroLook: 'avtandilDevi',
       pal: night ? KAJ_NIGHT : KAJ_DAWN,
       paths: [
@@ -349,6 +356,7 @@ Chapters.define(6, () => {
       ],
       clear: [
         [330, 800, 200],
+        [NIGHT_START_X, 800, 160],
         [1250, 800, 260],
         [1430, 800, 120],
         [1430, 420, 100],
@@ -699,6 +707,7 @@ Chapters.define(6, () => {
       Fade.to(1);
       Music.set('calm');
     });
+    yield prepareRegion('reedsSummer');
     yield card(
       [
         {
@@ -1068,6 +1077,7 @@ Chapters.define(6, () => {
       Stage.actor('tar').look = LOOK.tarielDevi;
       sfx('hit');
     });
+    yield prepareRegion('pastures');
     yield narrate(
       'Each put one on. Nothing could dent the helmets or the hauberks. They struck the swords on iron, and the iron parted like cotton thread.',
     );
@@ -1303,7 +1313,7 @@ Chapters.define(6, () => {
       'When Tariel saw Pridon, he said: "Now I see the man I want." He raised his helmet, and smiled, and laughed.',
     );
     yield act(() => {
-      Stage.actor('tar').look = { ...LOOK.tarielDevi, hat: 'panther' };
+      Stage.actor('tar').look = LOOK.tarielHelmetOff;
       Stage.actor('tar').base = 'gesture';
     });
     yield say(
@@ -1368,6 +1378,7 @@ Chapters.define(6, () => {
     yield narrate(
       'That night they rested as his guests. He gave them baths, and garments each fairer than the last, and jewels and pearls in a golden basin.',
     );
+    yield prepareRegion('kajetiNight');
     yield say(
       'Pridon',
       'What I am about to say is the speech of a bad host. But to linger now is no use; better to start on the long road. If the Kajis get home before us, there will be trouble.',
@@ -1436,6 +1447,11 @@ Chapters.define(6, () => {
       ],
     },
   ];
+  const CAMP_START = [NIGHT_START_X, 800, 0];
+  /* The halfway checkpoint: once two of the three points are scouted, being seen sends the hero here instead of back
+     to the camp. It is a fixed spot, in the dark between the rounds of k3 and of the three gate guards (no guard's
+     sight reached it in 10 minutes of rounds), because the guards leave no calm spot nearer the walls. */
+  const CHECKPOINT = [1250, 800, 0];
   let safeSpots = [];
   let safeT = 0;
   function safeAt(x, y, calm = true) {
@@ -1467,7 +1483,7 @@ Chapters.define(6, () => {
       }
     }
     safeSpots = [];
-    return [330, 800, 0];
+    return Story.has('checkpointKajeti') ? CHECKPOINT : CAMP_START;
   }
   function calmAll() {
     for (const npc of World.npcs) if (npc.patrol) npc.alert = 0;
@@ -1504,10 +1520,20 @@ Chapters.define(6, () => {
         World.grace = 1.5;
       });
       const n = SCOUT.filter(q => Story.has(q.id)).length;
+      if (n === 2) {
+        yield act(() => {
+          Story.flag('checkpointKajeti');
+          safeSpots = [];
+          Toast.show(
+            'Halfway',
+            'If they see you now, you slip back to the dark at the edge of the guards, not to the camp.',
+          );
+        });
+      }
       yield narrate(
         n < SCOUT.length
           ? `Scouted ${n} of ${SCOUT.length}.`
-          : 'You have seen enough. Go back to the others in the trees, unseen.',
+          : 'You have seen enough. Slip back through the dark to the others in the trees, unseen.',
       );
     };
   }
@@ -1556,6 +1582,7 @@ Chapters.define(6, () => {
       'Tariel',
       "Your courage is beyond other men's, and your counsel is like your courage. But let me choose too. She who maddens me will hear the noise, and stand high up like the sun, watching. You two will fight hard, and she will see me stand by idle. That would shame me. No, do not flatter me.",
     );
+    yield prepareRegion('kajetiDawn');
     yield say(
       'Tariel',
       'Better this. Let us split the men by hundreds. When night turns to dawn, let each of us ride from a different side. They will send men out against us, and we will look like nothing to them. We will close with them quickly and get round them, so they cannot shut the gates. Whoever gets in first falls on those inside, while the others strike from outside.',
@@ -1748,6 +1775,9 @@ Chapters.define(6, () => {
         { id: 'avt', name: 'Avtandil', look: 'avtandilDevi', x: -100, facing: 1 },
         { id: 'pri', name: 'Pridon', look: 'pridonDevi', x: -220, facing: 1 },
       ]);
+      // her bare-headed look, in the speech boxes too, not only on the stage
+      face('Nestan-Darejan', 'nestanFreed');
+      face('Nestan', 'nestanFreed');
       Music.set('court');
     });
     yield fade(0, 1);
@@ -1755,7 +1785,7 @@ Chapters.define(6, () => {
       'They found the road open, and climbed the passage, and saw it: the moon was freed from the dragon, and had come to meet the sun.',
     );
     yield act(() => {
-      Stage.actor('tar').look = { ...LOOK.tarielDevi, hat: 'panther' };
+      Stage.actor('tar').look = LOOK.tarielHelmetOff;
       Stage.actor('tar').base = 'heart';
       Stage.actor('nes').base = 'heart';
     });
@@ -2100,11 +2130,12 @@ Chapters.define(6, () => {
         );
       } else if (key === 'kajetiNight' || key === 'kajetiDawn') {
         const night = key === 'kajetiNight';
+        const campShift = night ? NIGHT_CAMP_SHIFT : 0; // the camp lies nearer the walls by night
         add({
           id: 'pridon',
           name: 'Pridon',
           look: 'pridonDevi',
-          x: 250,
+          x: 250 + campShift,
           y: 720,
           ang: 0,
           ghost: true,
@@ -2121,7 +2152,7 @@ Chapters.define(6, () => {
           id: 'tariel',
           name: 'Tariel',
           look: 'tarielDevi',
-          x: 250,
+          x: 250 + campShift,
           y: 880,
           ang: 0,
           ghost: true,
@@ -2139,7 +2170,7 @@ Chapters.define(6, () => {
             id: 'man' + i,
             name: "One of Pridon's men",
             look: 'pridonMan',
-            x: 140 + (i % 5) * 50,
+            x: 140 + campShift + (i % 5) * 50,
             y: 640 + Math.floor(i / 5) * 320 + (i % 2) * 20,
             ang: 0,
             ghost: true,
@@ -2228,9 +2259,8 @@ Chapters.define(6, () => {
       } else if (key === 'kajetiNight') {
         if (World.spotted) return sceneSeen;
         noteSafeSpot();
-        if (SCOUT.every(s => flags[s.id]) && !flags.councilDone && near(300, 800, 120)) {
-          return sceneCouncil;
-        }
+        // the council meets as soon as the last point is scouted: the walk back to the camp is told in the scene
+        if (SCOUT.every(s => flags[s.id]) && !flags.councilDone) return sceneCouncil;
       } else if (key === 'kajetiDawn') {
         followers(['av0', 'av1', 'av2', 'av3', 'av4', 'av5']);
         const player = World.player;
@@ -2238,7 +2268,6 @@ Chapters.define(6, () => {
           !flags.spurred &&
           player.x > 520 &&
           player.x < SPUR_X &&
-          down['shift'] &&
           Math.hypot(player.vx, player.vy) > 250
         ) {
           return sceneEasy;
@@ -2274,7 +2303,7 @@ Chapters.define(6, () => {
           const next = SCOUT.find(q => !flags[q.id]);
           return target(`Scout the walls unseen (${n}/${SCOUT.length})`, next.x, next.y);
         }
-        return target('Go back to the others in the trees', 300, 800);
+        return target('Go back to the others in the trees', NIGHT_START_X, 800);
       } else if (k === 'kajetiDawn') {
         if (!flags.spurred) {
           return target('Ride for the west gate at a walk, like travellers', SPUR_X, 800);

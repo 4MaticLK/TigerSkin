@@ -1,8 +1,10 @@
-/* What people wear on their heads (look.hat in LOOK: turban, panther, helm, cap, scarf, veil), and crowns and plumes.
+/* What people wear on their heads (look.hat in LOOK: turban, panther, helm, cap, scarf, veil), and crowns, circlets and
+   plumes; pearls across the brow are in jewels.js.
    Parts are measured from the middle of the head like faces.js and ride on the head bone; cloth that falls to the
    shoulders (a veil, the mail of a helm) is marked `hangs`, so it bends from the head to the chest. */
 import * as THREE from 'three';
 import { limb, loft, mixColor } from './shapes.js';
+import { frontletParts } from './jewels.js';
 import { roundSheet } from './sheets.js';
 
 const GOLD = '#e3b85a';
@@ -13,6 +15,8 @@ export function hatParts(look) {
   const parts = HATS[look.hat] ? HATS[look.hat](look) : [];
   if (look.plume) parts.push(...plumeParts(look));
   if (look.crown) parts.push(...crownParts(look));
+  if (look.circlet) parts.push(...circletParts(look));
+  if (look.pearls) parts.push(...frontletParts(look));
   return parts;
 }
 
@@ -45,12 +49,16 @@ const HATS = {
   },
   // the round cap of panther skin: cream fur with black rosettes over a band of dark fur
   panther(look) {
-    const fur = look.cloth;
-    const spots = look.spots || '#2a1a0c';
-    const dome = { centre: [-0.008, 0.07, 0], radii: [0.128, 0.105, 0.128] };
+    const { fur, furDark, spots } = look.pelt || {
+      fur: look.cloth,
+      furDark: look.clothDark,
+      spots: look.spots || '#2a1a0c',
+    };
+    const dome = { centre: [-0.014, 0.085, 0], radii: [0.124, 0.098, 0.124] };
     return [
       {
-        shape: ball(1, 18, 12),
+        // only the upper half: the rest would cover the brow
+        shape: new THREE.SphereGeometry(1, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.52),
         color: fur,
         at: dome.centre,
         size: dome.radii,
@@ -61,10 +69,10 @@ const HATS = {
         },
       },
       {
-        ...headBand(0.118, 0.03, 0.055, look.clothDark),
+        ...headBand(0.114, 0.027, 0.083, furDark, 0.1),
         weave: {
           kind: 'strands',
-          color: mixColor(look.clothDark, '#2a1a0c', 0.6),
+          color: mixColor(furDark, '#2a1a0c', 0.6),
           place: (x, y, z) => [Math.atan2(z, x) * 0.12, y],
         },
       },
@@ -73,6 +81,8 @@ const HATS = {
   // a pointed steel helm with a gilt band, and mail hanging over the neck and shoulders
   helm(look) {
     const steel = look.helmCol || '#9aa2a8';
+    // only the upper half of a ball, down to the gilt band: the rest would cover the eyes
+    const dome = new THREE.SphereGeometry(0.124, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.53);
     // mail hangs all round except before the face
     const opening = Math.PI * 0.7;
     const aventail = new THREE.CylinderGeometry(
@@ -86,7 +96,7 @@ const HATS = {
       Math.PI * 2 - opening,
     );
     return [
-      { shape: ball(0.124), color: steel, at: [-0.008, 0.045, 0], size: [1, 0.95, 1] },
+      { shape: dome, color: steel, at: [-0.008, 0.045, 0], size: [1, 0.95, 1] },
       { shape: new THREE.ConeGeometry(0.085, 0.17, 14), color: steel, at: [-0.012, 0.2, 0] },
       { shape: ball(0.012, 6, 4), color: GOLD, at: [-0.012, 0.29, 0] },
       headBand(0.122, 0.013, 0.04, GOLD),
@@ -211,4 +221,27 @@ function crownParts(look) {
     });
   }
   return parts;
+}
+
+/* A thin gold band worn low across the brow and higher at the back, over the veil, with one stone at the front that
+   hangs a pearl on the forehead: the crown of a young queen (look.circlet in LOOK is the colour of its stone). */
+const CIRCLET_HEIGHT = 0.085; // metres above the middle of the head, halfway between brow and back
+const CIRCLET_TILT = 0.24; // radians: how much lower the front sits than the back
+
+function circletParts(look) {
+  const radius = look.hat === 'veil' ? 0.122 : 0.116; // metres, around the middle of the head
+  const band = headBand(radius, 0.0065, CIRCLET_HEIGHT, GOLD, CIRCLET_TILT); // a lean forward lowers the front
+  const front = [-0.008 + radius + 0.004, CIRCLET_HEIGHT - Math.tan(CIRCLET_TILT) * radius, 0];
+  return [
+    band,
+    { shape: ball(0.016, 10, 8), color: GOLD, at: front, size: [0.6, 1.1, 1] },
+    {
+      shape: ball(0.011, 8, 6),
+      color: look.circlet,
+      at: [front[0] + 0.006, front[1], 0],
+      size: [0.7, 1.2, 1],
+      ink: false,
+    },
+    { shape: ball(0.006, 6, 4), color: '#f4ecd8', at: [front[0] + 0.002, front[1] - 0.022, 0] },
+  ];
 }

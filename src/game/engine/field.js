@@ -1,12 +1,14 @@
-import { H, INK, TAU, W, clamp, ctx, ell, lerp, rng, sfx, star, text } from './core.js';
+import { H, INK, TAU, W, clamp, ctx, ell, lerp, lastInput, rng, sfx, star, text } from './core.js';
 import { Duel } from './duel.js';
 import { LOOK } from './fighter.js';
 import { Mini, mini } from './mini.js';
 import { CHAPTER, Script, Story, act, duel, say, wait } from './script.js';
 import { PORTRAIT, Toast } from './ui.js';
 import { makeStandoff } from './standoff.js';
+import { layFallenTrees } from './fallenTrees.js';
 import { World, polyDist } from './world.js';
 import { Kit, coinIcon, populateShops, renderShopMarkers, shopPointers } from './kit.js';
+import { View3D } from '../view3d/view3d.js';
 /* The open field: things to do between the poem's scenes, the way the road offers them.
    Camps of bandits, raiders and corsairs sit off the road. Ride close and they come for you: first a standoff (hold
    J, and let go the instant the first man truly strikes, which cuts him down at once), then each of the rest in turn,
@@ -143,10 +145,12 @@ const CAMPS = {
     what: 'Rebel camp',
   },
 };
-/* What each region holds. camps: [kind, men] (the last man is the leader); lairs: beasts; scrolls and springs: how many.
-   theme (and bg) is the backdrop of the fights there. */
+/* What each region holds. camps: [kind, men] (the last man is the leader), or [kind, men, 'hidden'] for a camp set far
+   off the roads (HIDDEN below); lairs: beasts; scrolls and springs: how many.
+   fallen: how many trees lie across its roads, for the horse to leap over. theme (and bg) is the backdrop of the fights
+   there. */
 export const FIELD = {
-  '1/hunt': { scrolls: 3, springs: 1 },
+  '1/hunt': { scrolls: 3, springs: 1, fallen: 2 },
   '1/wild': {
     camps: [
       ['bandits', 2],
@@ -154,10 +158,18 @@ export const FIELD = {
     ],
     scrolls: 4,
     springs: 1,
+    fallen: 3,
     theme: 'road',
   },
   '1/oasis': { camps: [['bandits', 2]], scrolls: 3, springs: 1, theme: 'road' },
-  '1/heights': { camps: [['bandits', 3]], lairs: ['lion'], scrolls: 3, springs: 1, theme: 'dawn' },
+  '1/heights': {
+    camps: [['bandits', 3]],
+    lairs: ['lion'],
+    scrolls: 3,
+    springs: 1,
+    fallen: 2,
+    theme: 'dawn',
+  },
   '1/port': { camps: [['corsairs', 2]], scrolls: 3, theme: 'sea', bg: 'shore' },
   '2/garden': { scrolls: 3 },
   '2/khataeti': {
@@ -167,11 +179,26 @@ export const FIELD = {
     ],
     scrolls: 3,
     springs: 1,
+    fallen: 3,
     theme: 'steppe',
   },
-  '2/coast': { camps: [['corsairs', 2]], scrolls: 3, theme: 'sea', bg: 'shore' },
-  '3/border': { camps: [['bandits', 3]], scrolls: 3, springs: 1, theme: 'road' },
-  '4/reeds': { lairs: ['panther'], scrolls: 3, theme: 'steppe', bg: 'reeds' },
+  '2/coast': { camps: [['corsairs', 2]], scrolls: 3, fallen: 2, theme: 'sea', bg: 'shore' },
+  /* the border: bandits who prey on the army's road, a lion in the dry hills, and more fallen trees across the paths.
+     The second camp is hidden, so riding past it is a choice; its men robbed the merchant of Chapter 3's side quest. */
+  '3/border': {
+    camps: [
+      ['bandits', 3],
+      ['bandits', 2, 'hidden'],
+    ],
+    lairs: ['lion'],
+    scrolls: 4,
+    springs: 1,
+    fallen: 3,
+    theme: 'road',
+  },
+  // the royal city by day: scrolls in the streets and gardens, and a spring in a garden court (its errands are in story.js)
+  '3/city': { scrolls: 3, springs: 1 },
+  '4/reeds': { lairs: ['panther'], scrolls: 3, fallen: 2, theme: 'steppe', bg: 'reeds' },
   '4/eastShore': {
     camps: [
       ['bandits', 2],
@@ -179,13 +206,20 @@ export const FIELD = {
     ],
     scrolls: 3,
     springs: 1,
+    fallen: 3,
     theme: 'steppe',
   },
-  '4/huntPlain': { scrolls: 2 },
+  '4/huntPlain': { scrolls: 2, fallen: 2 },
   '4/caravanShore': { camps: [['corsairs', 3]], scrolls: 2, theme: 'sea', bg: 'shore' },
   // Gulansharo by day: scrolls in the streets and gardens (the city's errands are Chapter 5's own, in its story.js)
   '5/gulansharo': { scrolls: 3 },
-  '6/reedsSummer': { lairs: ['panther', 'lion'], scrolls: 3, theme: 'steppe', bg: 'reeds' },
+  '6/reedsSummer': {
+    lairs: ['panther', 'lion'],
+    scrolls: 3,
+    fallen: 2,
+    theme: 'steppe',
+    bg: 'reeds',
+  },
   '6/pastures': {
     camps: [
       ['kaji', 2],
@@ -204,9 +238,14 @@ export const FIELD = {
     ],
     scrolls: 3,
     springs: 1,
+    fallen: 3,
     theme: 'india',
   },
 };
+/* A hidden camp, in pixels: at least `road` from every road, which is further than a camp wakes (420, Field.update),
+   so a rider on the road passes it unseen; and `clearing` beyond the edge of every clearing where the story's
+   scenes happen. */
+const HIDDEN = { road: 440, clearing: 300 };
 const REWARD = { spring: 4 };
 // what a camp yields: gold (plus `per` for each man in it) and goods, [fewest, most]; it grows with the chapter
 const LOOT = {
@@ -256,12 +295,14 @@ export const Mercy = {
 };
 
 /* ---------- where things go ---------- */
-function place(spec, plan, seed) {
-  const region = World.region;
+function place(region, plan, seed) {
+  const { spec } = region;
   const cell = 32;
   const cols = Math.ceil(region.w / cell);
   const rows = Math.ceil(region.h / cell);
-  const saved = World.npcs;
+  // World.blocked looks at the region and the people of World: lend it this region, with nobody in it
+  const saved = { region: World.region, npcs: World.npcs };
+  World.region = region;
   World.npcs = [];
   // the ground a rider can reach from where he comes in
   const seen = new Uint8Array(cols * rows);
@@ -328,12 +369,18 @@ function place(spec, plan, seed) {
     }
     return null;
   };
-  const out = { camps: [], lairs: [], scrolls: [], springs: [], debt: null };
+  const out = { camps: [], lairs: [], scrolls: [], springs: [], fallenTrees: [], debt: null };
   // camps sit within sight of a road, but off it; beasts lie further out; scrolls and springs anywhere
   for (const camp of plan.camps || []) {
+    const hidden = camp[2] === 'hidden';
     const t = pick(90, 650, (x, y, k) => {
       const d = pathD(x, y);
-      return d > 150 * k && d < 520 / k;
+      if (!hidden) return d > 150 * k && d < 520 / k;
+      // a hidden camp keeps these distances on every pass, however crowded the map
+      const farFromClearings = clears.every(
+        c => Math.hypot(x - c[0], y - c[1]) > c[2] + HIDDEN.clearing,
+      );
+      return d > HIDDEN.road && d < HIDDEN.road + 300 && farFromClearings;
     });
     if (t) out.camps.push({ ...t, kind: camp[0], n: camp[1] });
   }
@@ -351,7 +398,14 @@ function place(spec, plan, seed) {
   }
   // where a man you once spared waits for you, if one does (picked last, so nothing else moves)
   out.debt = pick(40, 300);
-  World.npcs = saved;
+  out.fallenTrees = layFallenTrees(region, plan.fallen || 0, taken, seed + 1);
+  Object.assign(World, saved);
+  out.camps.forEach((camp, i) => {
+    camp.i = i;
+  });
+  out.lairs.forEach((lair, i) => {
+    lair.i = i;
+  });
   return out;
 }
 
@@ -364,28 +418,31 @@ export const Field = {
   t: 0,
   found: null,
   chime: 0,
-  flagKey(kind, i) {
-    return `field:${this.key}:${kind}${i}`;
+  flagKey(kind, i, id = this.key) {
+    return `field:${id}:${kind}${i}`;
   },
   done(kind, i) {
     return Story.has(this.flagKey(kind, i));
   },
+  // where everything stands in a region of this chapter (id is 'chapter/region'), or null if its field is empty
+  placesIn(id, region) {
+    const plan = FIELD[id];
+    const { spec } = region;
+    if (!plan || spec.pal.night) return null;
+    if (!this.cache[id]) {
+      this.cache[id] = place(region, plan, (spec.seed || 1) * 7919 + CHAPTER.num * 131);
+    }
+    if (View3D.canShow(id)) region.fallenTrees = this.cache[id].fallenTrees;
+    return this.cache[id];
+  },
   // set up the field for the region just entered (World.load has built it)
   enter() {
-    this.key = CHAPTER.num + '/' + World.key;
+    this.key = World.idOf(World.key);
     this.plan = FIELD[this.key] || null;
-    const spec = World.region.spec;
-    if (!this.plan || spec.pal.night) {
-      this.cur = null;
-      return;
-    }
-    if (!this.cache[this.key]) {
-      this.cache[this.key] = place(spec, this.plan, (spec.seed || 1) * 7919 + CHAPTER.num * 131);
-    }
-    this.cur = this.cache[this.key];
+    this.cur = this.placesIn(this.key, World.region);
+    if (!this.cur) return;
     this.ents = [];
-    this.cur.camps.forEach((camp, i) => {
-      camp.i = i;
+    this.cur.camps.forEach(camp => {
       camp.alert = 0;
       const campType = CAMPS[camp.kind];
       camp.men = [];
@@ -405,10 +462,9 @@ export const Field = {
         });
       }
     });
-    this.cur.lairs.forEach((lair, i) => {
-      lair.i = i;
+    this.cur.lairs.forEach(lair => {
       lair.alert = 0;
-      lair.ang = i * 2.1;
+      lair.ang = lair.i * 2.1;
     });
   },
   // the field's people join the world's npcs, so they are drawn and sorted with everyone else (populate calls this)
@@ -650,8 +706,11 @@ export const Field = {
       }
     }
     const w = parts.length * 92 + 16;
-    const x0 = W - 24 - w;
-    const y0 = H - 50;
+    // on a touch screen the thumb's buttons cover the bottom right corner, so the tally goes top centre, between the
+    // objective (left) and the small buttons (right)
+    const isTouch = lastInput.source === 'touch';
+    const x0 = isTouch ? (W - w) / 2 : W - 24 - w;
+    const y0 = isTouch ? 20 : H - 50;
     ctx.fillStyle = 'rgba(18,10,6,0.5)';
     ctx.beginPath();
     ctx.roundRect(x0, y0, w, 38, 12);

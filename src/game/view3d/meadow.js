@@ -1,16 +1,20 @@
 /* The small growth of a 3D region: grass that bends in the wind and parts around the horse, and flowers. */
 import * as THREE from 'three';
 import { TAU, rng } from '../engine/core.js';
+import { finish } from './longJobs.js';
 import { mixColor } from './shapes.js';
 import { smoothstep, toMetres } from './measure.js';
 import { smoothNoise } from './noise.js';
 import { FLOWER_BED } from './pads.js';
+import { GraphicsQuality } from './graphicsQuality.js';
 import { keepNormalOnBackFaces } from './trees.js';
 
+const LIGHT_GRASS_SHARE = 0.4; // light mode (a phone) grows this share of the grass tufts
 const PATCH = 200; // map pixels: the side of a square of grass that is shown or hidden as one
 const GRASS_DISTANCE = 72; // metres from the camera at which grass has shrunk away
 const GRASS_FADE = 42; // metres at which it starts to shrink
 const TUFTS_PER_PATCH = 1250;
+const TUFTS_PER_STEP = 400; // sown between two steps of sowInSteps
 
 // a tuft: seven bent blades, dark at the root and light at the tip, about half a metre high
 function makeTuft(rootColor, tipColor) {
@@ -125,26 +129,33 @@ function makePlantMaterial(time, trampler) {
 }
 
 export class Meadow {
-  constructor(land, time) {
+  // sowLater: nothing grows until sowInSteps has been gone through (see longJobs.js)
+  constructor(land, time, { sowLater = false } = {}) {
     this.group = new THREE.Group();
     this.trampler = { value: new THREE.Vector3() };
     this.patches = [];
     this.material = makePlantMaterial(time, this.trampler);
-    this.sowGrass(land);
-    this.sowFlowers(land);
+    if (!sowLater) finish(this.sowInSteps(land));
   }
 
-  sowGrass(land) {
+  *sowInSteps(land) {
+    yield* this.sowGrassInSteps(land);
+    yield* this.sowFlowersInSteps(land);
+  }
+
+  *sowGrassInSteps(land) {
     const palette = land.spec.pal;
     const random = rng(land.seed + 500);
     const tuft = makeTuft(palette.grass[2], mixColor(palette.light, '#f2e6a8', 0.25));
-    const tuftCount = Math.round(TUFTS_PER_PATCH * (land.view.grass ?? 1));
+    const fullTuftCount = Math.round(TUFTS_PER_PATCH * (land.view.grass ?? 1));
+    const tuftCount = GraphicsQuality.amount(fullTuftCount, LIGHT_GRASS_SHARE);
     const reach = 260; // grass grows a little way past the edge of the map
     const { edges } = land;
     for (let left = edges.left - reach; left < edges.right + reach; left += PATCH) {
       for (let top = edges.top - reach; top < edges.bottom + reach; top += PATCH) {
         const plants = [];
         for (let i = 0; i < tuftCount; i++) {
+          if (i % TUFTS_PER_STEP === 0) yield;
           const x = left + random() * PATCH;
           const y = top + random() * PATCH;
           if (!land.isGrassy(x, y)) continue;
@@ -157,12 +168,12 @@ export class Meadow {
           const warmth = 0.82 + drift * 0.3 + random() * 0.14;
           plants.push({ x, y, size, color: [warmth, 0.88 + random() * 0.2, 0.75 + drift * 0.15] });
         }
-        this.addPatch(land, tuft, plants, random, left + PATCH / 2, top + PATCH / 2);
+        this.addPatch(land, tuft, plants, random, left, top, PATCH);
       }
     }
   }
 
-  sowFlowers(land) {
+  *sowFlowersInSteps(land) {
     const palette = land.spec.pal;
     if (!palette.flowers) return;
     const random = rng(land.seed + 700);
@@ -183,10 +194,12 @@ export class Meadow {
     const { edges, spec } = land;
     const count = Math.round(((spec.w * spec.h) / 740) * Math.min(1, land.view.grass ?? 1));
     for (let i = 0; i < count; i++) {
+      if (i % TUFTS_PER_STEP === 0) yield;
       scatter(edges.left + random() * spec.w, edges.top + random() * spec.h);
     }
     for (const prop of land.spec.props || []) {
       if (prop.type !== 'flowers') continue;
+      yield;
       // a town's flowers keep to their beds; in a meadow they run out into the grass
       const isBed = land.ground === 'town';
       const reach = prop.r * (isBed ? FLOWER_BED : 1.25);
@@ -198,18 +211,14 @@ export class Meadow {
     }
     for (const [key, plants] of patches) {
       const [column, row] = key.split(',').map(Number);
-      this.addPatch(
-        land,
-        flower,
-        plants,
-        random,
-        (column + 0.5) * PATCH * 2,
-        (row + 0.5) * PATCH * 2,
-      );
+      const side = PATCH * 2;
+      yield;
+      this.addPatch(land, flower, plants, random, column * side, row * side, side);
     }
   }
 
-  addPatch(land, shape, plants, random, middleX, middleY) {
+  // one square of plants, drawn or hidden as one; left, top and side are in map pixels
+  addPatch(land, shape, plants, random, left, top, side) {
     if (!plants.length) return;
     const mesh = new THREE.InstancedMesh(shape, this.material, plants.length);
     const place = new THREE.Object3D();
@@ -228,16 +237,20 @@ export class Meadow {
     });
     mesh.receiveShadow = true;
     this.group.add(mesh);
-    this.patches.push({ mesh, x: toMetres(middleX), z: toMetres(middleY) });
+    this.patches.push({
+      mesh,
+      x: toMetres(left + side / 2), // its middle
+      z: toMetres(top + side / 2),
+      radius: toMetres(side) * Math.SQRT1_2, // from its middle to a corner
+    });
   }
 
-  // show only the patches near the camera, and part the grass around the horse
+  // show only the patches with a plant near enough to have any size, and part the grass around the horse
   update(cameraPosition, horsePosition) {
     this.trampler.value.copy(horsePosition);
-    const reach = GRASS_DISTANCE + toMetres(PATCH) * 1.5;
     for (const patch of this.patches) {
       const distance = Math.hypot(patch.x - cameraPosition.x, patch.z - cameraPosition.z);
-      patch.mesh.visible = distance < reach;
+      patch.mesh.visible = distance < GRASS_DISTANCE + patch.radius;
     }
   }
 }

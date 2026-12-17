@@ -5,6 +5,11 @@ body,
   height: 100%;
   background: #0f0a08;
   overflow: hidden;
+  /* on a touch screen the game takes every finger: no scrolling, zooming, text selection or long-press menu */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .stage,
 .game-holder {
@@ -16,6 +21,150 @@ body,
 .game-canvas {
   display: block;
   width: min(100vw, calc(100vh * 16 / 9));
+  /* a phone's browser bar takes part of 100vh; dvh is the height really left */
+  width: min(100vw, calc(100dvh * 16 / 9));
   height: auto;
   outline: none;
+}
+
+/* ---------- the touch layer (src/game/engine/touch.js) ----------
+   Translucent, in the colours of the game's painted panels: dark brown, a gold rim, cream italic words. Every size is
+   in CSS pixels; a thumb needs at least 56. */
+.touch-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  touch-action: none;
+  font-family: Georgia, Sylfaen, 'Noto Serif Georgian', 'Georgian MN', serif;
+  font-style: italic;
+  color: #f0e2c6;
+}
+.touch-layer[hidden] {
+  display: none;
+}
+.touch-button {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid rgba(217, 164, 65, 0.75);
+  background: radial-gradient(circle at 50% 35%, rgba(60, 36, 22, 0.6), rgba(18, 10, 6, 0.6));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  text-shadow: 0 1px 2px #000;
+  line-height: 1.05;
+}
+.touch-button.touch-pressed {
+  background: radial-gradient(circle at 50% 35%, rgba(217, 164, 65, 0.75), rgba(120, 76, 30, 0.7));
+  border-color: #f6e2b0;
+}
+.touch-note {
+  font-size: 10px;
+  color: #d9a441;
+}
+/* the right thumb's buttons, round the bottom right corner; the first, slot 0, is the largest */
+.touch-big {
+  width: 64px;
+  height: 64px;
+  font-size: 15px;
+}
+.touch-slot0 {
+  width: 80px;
+  height: 80px;
+  font-size: 17px;
+  right: calc(20px + env(safe-area-inset-right));
+  bottom: 20px;
+}
+.touch-slot1 {
+  right: calc(114px + env(safe-area-inset-right));
+  bottom: 16px;
+}
+.touch-slot2 {
+  right: calc(28px + env(safe-area-inset-right));
+  bottom: 114px;
+}
+.touch-slot3 {
+  right: calc(108px + env(safe-area-inset-right));
+  bottom: 96px;
+}
+.touch-slot4 {
+  right: calc(192px + env(safe-area-inset-right));
+  bottom: 24px;
+}
+/* the small buttons in a row along the top right corner */
+.touch-corner-buttons {
+  position: absolute;
+  top: 10px;
+  right: calc(10px + env(safe-area-inset-right));
+  display: flex;
+  flex-wrap: wrap; /* the pause menu has seven: a second row, so they stay clear of its title */
+  justify-content: flex-end;
+  max-width: 320px; /* five small buttons and the gaps between */
+  gap: 8px;
+}
+.touch-small {
+  position: static;
+  width: 56px;
+  height: 56px;
+  font-size: 12px;
+  opacity: 0.85;
+}
+/* the stick: a ring where the thumb landed and a knob that follows it (touch.js sets left, top and transform) */
+.touch-stick {
+  position: absolute;
+  display: none;
+  width: 120px;
+  height: 120px;
+  margin: -60px 0 0 -60px;
+  border-radius: 50%;
+  border: 2px solid rgba(217, 164, 65, 0.5);
+  background: rgba(18, 10, 6, 0.3);
+}
+.touch-stick.touch-stick-on {
+  display: block;
+}
+.touch-knob {
+  position: absolute;
+  left: 32px;
+  top: 32px;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgba(217, 164, 65, 0.55);
+  border: 2px solid rgba(246, 226, 176, 0.8);
+  box-sizing: border-box;
+}
+/* a phone held upright: the game is wide, so it asks to be turned */
+.touch-turn-notice {
+  display: none;
+  position: absolute;
+  top: 22%; /* below the small buttons of the top corner */
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 18px;
+  border-radius: 10px;
+  border: 1px solid rgba(217, 164, 65, 0.6);
+  background: rgba(18, 10, 6, 0.8);
+  font-size: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+@media (orientation: portrait) {
+  .touch-turn-notice {
+    display: block;
+  }
+}
+
+/* shown while the game's code is still arriving; the canvas replaces it */
+.game-loading {
+  margin: 0;
+  padding: 24px;
+  color: #d9a441;
+  font-family: Georgia, Sylfaen, serif;
+  font-style: italic;
+}
+.game-loading:has(~ .game-canvas) {
+  display: none;
 }

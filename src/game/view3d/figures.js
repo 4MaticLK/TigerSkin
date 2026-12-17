@@ -7,10 +7,11 @@ import { lerp } from '../engine/core.js';
 import { Deer, Horse } from './animals.js';
 import { Script } from '../engine/script.js';
 import { BeastFigure } from './beastFigure.js';
-import { easeRate, toMetres } from './measure.js';
+import { climbHeight, leapHeight, leapOfOther } from './leaping.js';
+import { angleBetween, easeRate, toMetres } from './measure.js';
 import { Person } from './people.js';
 import { makeSeatStone } from './props/camp.js';
-import { GALLOP } from './riding.js';
+import { SURGE } from './riding.js';
 import { makeTears, makeTorch } from './carried.js';
 
 const REIN_COLOR = '#3a2014';
@@ -28,18 +29,22 @@ class Figure {
   constructor() {
     this.root = new THREE.Group();
     this.speed = 0; // metres per second, measured from how far the entity moved
+    this.veer = 0; // how fast it is turning to the right, in radians per second
     this.lastX = 0;
     this.lastY = 0;
+    this.lastHeading = 0;
     this.clearness = 1;
   }
 
   // follow the entity's place and heading, and work out how fast it is going
   follow(entity, stage, dt) {
     const moved = toMetres(Math.hypot(entity.x - this.lastX, entity.y - this.lastY));
-    const measured = dt > 0 ? Math.min(moved / dt, GALLOP * 1.2) : 0;
+    const measured = dt > 0 ? Math.min(moved / dt, SURGE) : 0;
     this.speed = lerp(this.speed, measured, easeRate(7, dt));
+    this.veer = dt > 0 ? angleBetween(this.lastHeading, entity.ang) / dt : 0;
     this.lastX = entity.x;
     this.lastY = entity.y;
+    this.lastHeading = entity.ang;
     const height = stage.land.heightAt(entity.x, entity.y);
     this.root.position.set(toMetres(entity.x), height, toMetres(entity.y));
     this.root.rotation.y = -entity.ang;
@@ -105,18 +110,6 @@ class CatFigure extends Figure {
 }
 
 /* ---------- people ---------- */
-// bent low to creep: knees and back bend on top of the step Person.walk has just set; share is 0 to 1
-function bendLow(person, share) {
-  if (share < 0.02) return;
-  for (const { hip, knee } of person.legs) {
-    hip.rotation.z += 0.55 * share;
-    knee.rotation.z -= 0.95 * share;
-  }
-  person.hips.position.y -= 0.12 * share;
-  person.chest.rotation.z -= 0.42 * share;
-  person.head.rotation.z += 0.3 * share;
-}
-
 class PersonFigure extends Figure {
   constructor(entity) {
     super();
@@ -177,6 +170,15 @@ class PersonFigure extends Figure {
     if (this.rider) this.rider.materials.setFade(share);
   }
 
+  remove(scene) {
+    super.remove(scene);
+    if (!this.rider) return;
+    this.rider.dispose();
+    const [rein] = this.reins; // both reins share one shape and one material
+    rein.geometry.dispose();
+    rein.material.dispose();
+  }
+
   stillFits(entity) {
     return (
       this.look === entity.look &&
@@ -194,14 +196,15 @@ class PersonFigure extends Figure {
       this.updateRider(entity, stage, isHero, dt);
       return;
     }
+    this.root.position.y += climbHeight(entity, stage.fallenTrees);
     if (this.isWeeping) {
       this.model.grieve(time);
       this.tears.userData.update(time);
     } else if (this.isLying) {
       this.model.walk(0, time, dt);
     } else {
-      this.model.walk(this.speed, time, dt);
-      if (isHero) bendLow(this.model, stage.walk.crouch);
+      const crouch = isHero ? stage.walk.crouch : 0;
+      this.model.walk(this.speed, time, dt, { crouch, veer: this.veer });
     }
     if (this.torch) this.holdTorch(time);
   }
@@ -209,11 +212,15 @@ class PersonFigure extends Figure {
   updateRider(entity, stage, isHero, dt) {
     const time = stage.time.value;
     const grade = stage.land.gradeAt(entity.x, entity.y, entity.ang);
-    // a scene may move the hero itself (the walk command); then his horse steps by how far it was moved
-    const isRidden = isHero && !(Math.abs(stage.ride.speed) < 0.2 && this.speed > 0.3);
-    const led = { lean: 0, climb: Math.atan(grade), phase: null, steer: 0 };
-    const ride = isRidden ? stage.ride : led;
-    const speed = isRidden ? stage.ride.speed : this.speed;
+    /* Only the hero's horse has a ride that says how it moves, under him or waiting for him (steed.js). All others are
+       led: the story moves them, and they step by how far they were moved. So is his own when a scene moves it. */
+    const ownRide = isHero ? stage.ride : entity.ride;
+    const isLed = !ownRide || (Math.abs(ownRide.speed) < 0.2 && this.speed > 0.3);
+    const leap = isLed ? leapOfOther(entity, stage.fallenTrees, this.speed) : null;
+    const led = { lean: 0, climb: Math.atan(grade), phase: null, steer: 0, leap };
+    const ride = isLed ? led : ownRide;
+    if (ride.leap !== null) this.root.position.y += leapHeight(ride.leap);
+    const speed = isLed ? this.speed : ownRide.speed;
     this.model.pose(speed, time, dt, ride);
     if (!this.rider) return;
     this.rider.ride(speed, time, this.model.phase * Math.PI * 2, ride.steer);

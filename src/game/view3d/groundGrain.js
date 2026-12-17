@@ -2,15 +2,14 @@
 import * as THREE from 'three';
 import { TAU, rng } from '../engine/core.js';
 
+let brushTile = null; // the same for every ground, so it is painted once
+
 /* The ground picture has ten points to a metre, which looks soft up close. A small tile of brush strokes, repeated
    over it, gives the ground a grain under the horse's hooves. */
 export function addBrushDetail(material, widthMetres, depthMetres) {
-  const tile = new THREE.CanvasTexture(paintBrushTile());
-  tile.wrapS = THREE.RepeatWrapping;
-  tile.wrapT = THREE.RepeatWrapping;
-  tile.anisotropy = 4;
+  if (!brushTile) brushTile = makeBrushTile();
   material.onBeforeCompile = shader => {
-    shader.uniforms.brushTile = { value: tile };
+    shader.uniforms.brushTile = { value: brushTile };
     shader.uniforms.brushRepeat = { value: new THREE.Vector2(widthMetres / 5, depthMetres / 5) };
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -27,6 +26,14 @@ export function addBrushDetail(material, widthMetres, depthMetres) {
         diffuseColor.rgb *= 0.52 + 0.5 * brushed + 0.46 * brushedWide;`,
       );
   };
+}
+
+function makeBrushTile() {
+  const tile = new THREE.CanvasTexture(paintBrushTile());
+  tile.wrapS = THREE.RepeatWrapping;
+  tile.wrapT = THREE.RepeatWrapping;
+  tile.anisotropy = 4;
+  return tile;
 }
 
 function paintBrushTile() {

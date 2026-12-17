@@ -7,12 +7,14 @@ import {
   click,
   ctx,
   hit,
+  hintLine,
   keyText,
   lerp,
   rng,
   sfx,
   text,
 } from '../../engine/core.js';
+import { Settings } from '../../engine/settings.js';
 import { LOOK, animate, drawFighter, makeFighter, setState } from '../../engine/fighter.js';
 import { THEMES, finishFrame, makeBackdrop, makeHall, paintGround } from '../../engine/paint.js';
 import { BG_MAKERS, PORTRAIT, bg } from '../../engine/ui.js';
@@ -710,7 +712,7 @@ export function makeRamGame() {
   // the painted ships, for a browser without 3D
   function drawPaintedSea() {
     ctx.save();
-    if (game.shake > 0) {
+    if (Settings.get('screenShake') && game.shake > 0) {
       ctx.translate((Math.random() - 0.5) * game.shake, (Math.random() - 0.5) * game.shake);
     }
     ctx.drawImage(bg('seaOpen'), 0, 0);
@@ -855,7 +857,7 @@ export function makeRamGame() {
         'center',
         true,
       );
-      text('Enter: continue', W / 2, 560, 22, '#d9a441', 'center', true);
+      text(hintLine('Enter: continue'), W / 2, 560, 22, '#d9a441', 'center', true);
     }
   }
   return game;

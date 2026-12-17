@@ -66,6 +66,17 @@ const GAITS = [
     twoBeat: 0,
     beats: [-0.38, 0.02, 0.5, -0.1],
   },
+  {
+    name: 'surge', // a spurred horse
+    speed: 20,
+    stride: 7.4,
+    ground: 0.18,
+    lift: 0.38,
+    bounce: 0.11,
+    rock: 0.12,
+    twoBeat: 0,
+    beats: [-0.4, 0.02, 0.5, -0.08],
+  },
 ];
 
 // the gait for a speed in metres per second, blended between the two nearest in the table

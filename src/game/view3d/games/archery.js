@@ -41,6 +41,14 @@ const BOW_DEPTH = 3.4; // metres in front of the eye that the bow is held: far e
 
 let shown = null; // the view on screen; the one before it is forgotten when a new hunt begins
 
+/* Give back the graphics memory of a model whose shapes are its own, as the bow's and the arrows' are. Their materials
+   are shared with other figures, so they are kept. */
+function disposeShapes(model) {
+  model.traverse(part => {
+    if (part.geometry) part.geometry.dispose();
+  });
+}
+
 export class ArcheryView {
   // opts: those of makeArchery
   constructor(opts) {
@@ -195,6 +203,7 @@ export class ArcheryView {
     for (const [arrow, shown] of this.arrows) {
       if (game.arrows.includes(arrow)) continue;
       this.theatre.company.remove(shown.model);
+      disposeShapes(shown.model);
       this.arrows.delete(arrow);
     }
     for (const arrow of game.arrows) {
@@ -265,6 +274,12 @@ export class ArcheryView {
       model.dispose();
     }
     this.beasts.clear();
+    for (const { model } of this.arrows.values()) {
+      this.theatre.company.remove(model);
+      disposeShapes(model);
+    }
+    this.arrows.clear();
+    disposeShapes(this.bow.root);
     this.theatre.close();
   }
 }

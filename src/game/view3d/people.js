@@ -19,16 +19,22 @@ import {
   UPPER_ARM,
   sideName,
 } from './personBones.js';
+import { armInStep, bodyInStep, footInStep, paceAt } from './paces.js';
 import { flatDepth, idleHands } from './poses3d.js';
 import { reachTo } from './reach.js';
 import { makeBones, ramp, skinnedMeshes } from './rig.js';
 import { joint } from './shapes.js';
-import { ANKLE, standOn, stepAt, strideAt } from './steps.js';
+import { ANKLE, standOn } from './steps.js';
 
 const TOP_SPEED = 15; // metres per second: a horse at full gallop
+const GRAVITY = 9.8; // metres per second per second
 const ARM = [UPPER_ARM, FOREARM + HAND];
 const ARM_NAMES = ['left', 'right']; // in the order of SIDES
 const KNEEL_HEIGHT = THIGH + 0.058; // of the hip joints, with one knee on the ground
+const LIFT_TO_STAND = 0.04; // metres: how high a foot is lifted to come beside the other
+const STRAIGHT_ON = { ahead: 1, aside: 0 }; // the way of an ordinary walk, see Person.turnSteps
+// a step aside: its length as a share of a step ahead, and how far the hips turn the way he goes, in radians
+const SIDE_STEP = { size: 0.6, hips: 0.3 };
 const NO_HANDS = {};
 const GRIEVING_HANDS = {
   right: { at: [0.185, 0.52, 0.055], roll: -1.3, nod: 0 },
@@ -39,6 +45,8 @@ const GRIEVING_HANDS = {
 const wantedPlace = new THREE.Vector3();
 const handTarget = new THREE.Vector3();
 const elbowSide = new THREE.Vector3();
+
+const sizeOfStep = way => lerp(1, SIDE_STEP.size, Math.abs(way.aside));
 
 // a number that stays with a costume, so that the same person always stands the same way
 function seedOf(look) {
@@ -69,15 +77,20 @@ export class Person {
     this.nameJoints(shapes.bladeLength);
     this.face = new FaceMotion(bones);
     this.phase = Math.random(); // how far through a stride, counted in strides
+    this.way = { ...STRAIGHT_ON }; // see turnSteps, and the next one too
+    this.isSteppingBack = false;
     this.lastTime = null;
     this.gaze = { turn: 0, nod: 0 }; // where the head would look, from straight ahead: right is negative
     this.holds = SIDES.map(() => ({ share: 0, at: new THREE.Vector3(), roll: 0, nod: 0 }));
     this.trailing = 0; // how far the skirt swings behind the movement, in radians
+    this.lastSpeed = 0; // metres per second, in the frame before
+    this.push = 0; // how far the body leans into a start, or back from a stop, in radians
+    this.bank = 0; // how far it leans into a turn to the right, in radians
   }
 
   // the joints others use: things may be hung on them
   nameJoints(bladeLength) {
-    const { bones } = this;
+    const { bones, look } = this;
     this.hips = bones.hips;
     this.chest = bones.chest;
     this.head = bones.head;
@@ -93,7 +106,7 @@ export class Person {
       foot: bones['foot' + sideName(side)],
       side,
     }));
-    this.cape = this.look.cape || this.look.longHair || this.look.hat === 'veil';
+    this.cape = look.cape || look.pelt || look.mantle || look.longHair || look.hat === 'veil';
     if (!this.isSwordDrawn) return;
     this.bladeTip = joint(0, -bladeLength);
     bones.bladeR.add(this.bladeTip);
@@ -109,12 +122,12 @@ export class Person {
   /* ---------- arms ---------- */
   /* An arm swung in the plane the person faces, as angles from straight down; chestLean and chestTurn are taken back
      out, so the arm goes where the angles say however the body is bent. yaw turns that plane, out lifts the arm
-     sideways. */
-  swingArm(i, { upper, fore, yaw = 0, out = 0.1 }, chestLean = 0, chestTurn = 0) {
+     sideways; palmDown turns the palm from the body toward the ground, when the elbow is bent. */
+  swingArm(i, { upper, fore, yaw = 0, out = 0.1, palmDown = 0 }, chestLean = 0, chestTurn = 0) {
     const { shoulder, elbow, palm, side } = this.arms[i];
     shoulder.rotation.set(side * -out, yaw - chestTurn, upper + chestLean, 'YXZ');
     elbow.rotation.set(0, 0, fore - upper);
-    palm.rotation.set(0, 0, 0);
+    palm.rotation.set(0, side * palmDown, palmDown * -0.4);
   }
 
   /* Hands that go to a place (HAND_PLACES in poses3d.js): each one eases there from wherever its arm hangs, and back
@@ -190,33 +203,59 @@ export class Person {
   }
 
   // the skirt trails behind a moving body and swings from side to side with the steps
-  swingSkirt(speed, dt) {
+  swingSkirt(speed, dt, aside = 0) {
     const behind = clamp(speed * 0.05, -0.18, 0.18);
     this.trailing = lerp(this.trailing, behind, 1 - Math.exp(-dt * 5));
     const across = Math.sin(this.phase * Math.PI * 2) * 0.04 * clamp(Math.abs(speed), 0, 1);
-    this.bones.skirt.rotation.set(across, 0, -this.trailing);
+    const hangingBack = clamp(aside * 0.05, -0.12, 0.12);
+    this.bones.skirt.rotation.set(across + hangingBack, 0, -this.trailing);
   }
 
   /* ---------- steps ---------- */
-  // a gown allows only short steps
-  stepSpeed(speed) {
-    return Math.abs(speed) * (this.look.dress ? 0.8 : 1);
+  // the pace (paces.js) for a speed; a gown allows only short steps
+  paceFor(speed, crouch = 0) {
+    return paceAt(Math.abs(speed) * (this.look.dress ? 0.8 : 1), crouch);
   }
 
-  advance(speed, dt) {
-    this.phase += (speed / strideAt(this.stepSpeed(speed))) * dt;
+  advance(pace, speed, dt, way = STRAIGHT_ON) {
+    this.phase += (speed / (pace.stride * sizeOfStep(way))) * dt;
   }
 
-  // the feet of a stance, with the steps of a walk laid over them by `moving` (0 to 1)
-  stepFeet(stance, speed, moving) {
+  /* The way the feet go when he does not walk straight on, as shares of a step ahead and to the right. A step back is a
+     step forward played backward, and so is a step aside that goes a little back; it stays so until he clearly comes
+     forward again, or his feet would jump as he circles. Returns the speed, negative while it is played backward. */
+  turnSteps(ahead, aside, dt) {
+    const speed = Math.hypot(ahead, aside);
+    if (speed < 0.05) return 0;
+    if (Math.abs(ahead) > speed * 0.4) this.isSteppingBack = ahead < 0;
+    const direction = this.isSteppingBack ? -1 : 1;
+    const share = 1 - Math.exp(-dt * 12);
+    this.way.ahead = lerp(this.way.ahead, (ahead / speed) * direction, share);
+    this.way.aside = lerp(this.way.aside, (aside / speed) * direction, share);
+    return speed * direction;
+  }
+
+  /* The feet of a stance, with the steps of a walk laid over them by `moving` (0 to 1). In between, as he sets off or
+     stops, the foot that is behind is lifted instead of dragged. In steps aside (way, see turnSteps) the stance is
+     kept: short steps with the feet well apart, so that they do not cross. */
+  stepFeet(stance, pace, moving, way = STRAIGHT_ON) {
+    const between = 4 * moving * (1 - moving);
+    const across = Math.abs(way.aside);
+    const size = sizeOfStep(way);
+    const apart = lerp(pace.apart, 0.2, across);
     return stance.map((foot, i) => {
-      const step = stepAt(this.phase, i, this.stepSpeed(speed));
+      const step = footInStep(pace, this.phase, i);
+      const lift = LIFT_TO_STAND * between * clamp((foot.x - step.forward) / 0.2, 0, 1);
+      const along = step.forward * size;
+      const ahead = along * way.ahead + foot.x * 0.7 * across;
+      const aside = along * way.aside + this.legs[i].side * apart;
       return {
-        ...foot,
-        x: lerp(foot.x, step.forward, moving),
-        y: foot.y + step.up * moving,
-        pitch: lerp(foot.pitch, step.pitch, moving),
-        toeOut: lerp(foot.toeOut, 0.08, moving),
+        x: lerp(foot.x, ahead, moving),
+        y: foot.y + step.up * moving + lift,
+        z: lerp(foot.z, aside, moving),
+        pitch: lerp(foot.pitch, step.pitch * (1 - across * 0.7), moving),
+        toeOut: lerp(foot.toeOut, lerp(0.08, foot.toeOut, across), moving),
+        isInAir: step.isInAir,
       };
     });
   }
@@ -227,46 +266,72 @@ export class Person {
   }
 
   /* ---------- ways of moving ---------- */
-  // on foot: speed in metres per second, 0 to stand
-  walk(speed, time, dt) {
-    const haste = ramp(1.6, 4.5, speed); // 0 a walk, 1 a run
-    const moving = clamp(speed / 0.5, 0, 1);
+  /* On foot: speed in metres per second, 0 to stand. crouch is 0 for upright, 1 bent low to creep; veer is how fast the
+     person is turning to the right, in radians per second. */
+  walk(speed, time, dt, { crouch = 0, veer = 0 } = {}) {
     this.passed(time);
-    this.advance(speed, dt);
+    const pace = this.paceFor(speed, crouch);
+    this.advance(pace, speed, dt);
+    this.leanInto(speed, veer, dt);
+    const moving = clamp(speed / 0.6, 0, 1);
     const shift = Math.sin(time * 0.31 + this.seed) * (1 - moving); // the weight goes from leg to leg
-    const breath = Math.sin(time * 1.5 + this.seed) * 0.012;
-    const swing = Math.cos(this.phase * Math.PI * 2); // 1 when the left foot lands
-    const turn = swing * 0.1 * moving;
-    const stance = this.legs.map(({ side }) => ({
-      x: side * 0.045,
-      y: ANKLE,
-      z: side * (HIP_GAP + 0.025) - shift * 0.012,
-      pitch: 0,
-      toeOut: 0.24,
-    }));
-    const bounce = haste * moving * 0.05 * Math.abs(Math.sin(this.phase * Math.PI * 2));
-    standOn(this.hips, this.legs, this.stepFeet(stance, speed, moving), {
-      height: HIP - 0.012 * moving - haste * 0.07 + bounce,
-      turn,
+    const body = bodyInStep(pace, this.phase);
+    standOn(this.hips, this.legs, this.stepFeet(this.standingFeet(), pace, moving), {
+      height: lerp(lerp(HIP, pace.height, crouch), body.height, moving),
+      aside: body.aside * moving + shift * 0.02 + this.bank * 0.5,
+      turn: body.turn * moving,
+      roll: body.roll * moving + shift * 0.02,
       hipHeight: HIP,
     });
-    const lean = 0.02 + haste * 0.2 * moving + breath;
-    this.chest.rotation.set(shift * 0.03, -turn * 1.9, -lean, 'YXZ');
-    this.swingBothArms(swing, haste, moving, { lean, turn });
+    const breath = Math.sin(time * 1.5 + this.seed) * 0.012;
+    const lean = lerp(lerp(0.02, pace.lean, crouch), body.lean, moving) + this.push + breath;
+    const chestTurn = body.chestTurn * moving;
+    this.bendBack(lean, chestTurn, this.bank);
+    this.swingBothArms(pace, moving, { lean, chestTurn });
     this.placeHands(moving < 0.3 ? idleHands(this.look, this.seed) : NO_HANDS, dt, 5);
-    this.turnHead(lean, -turn * 0.9);
+    this.turnHead(lean, chestTurn);
     this.swingSkirt(speed, dt);
+    const haste = ramp(1.6, 4.5, speed);
     const behind = lerp(0.1, 0.5, haste) * moving;
     this.waveCape(haste * 0.5 + moving * 0.08, time, { lean, behind });
     this.face.update(time, dt);
   }
 
-  // each arm goes with the other foot
-  swingBothArms(swing, haste, moving, { lean, turn }) {
+  /* The chest over the hips: how far it leans forward, and is turned (to the left) and rolled (to the right) as seen
+     from outside. The back bends against the roll of the hips, so that the shoulders stay nearly level. */
+  bendBack(lean, turn, roll) {
+    const { x: hipRoll, y: hipTurn } = this.hips.rotation;
+    this.chest.rotation.set(roll - hipRoll * 1.3, turn - hipTurn, -lean, 'YXZ');
+  }
+
+  standingFeet() {
+    return this.legs.map(({ side }) => ({
+      x: side * 0.045,
+      y: ANKLE,
+      z: side * (HIP_GAP + 0.025),
+      pitch: 0,
+      toeOut: 0.24,
+    }));
+  }
+
+  // the body goes ahead of the feet when it sets off, hangs back when it stops, and leans to the inside of a turn
+  leanInto(speed, veer, dt) {
+    const gain = dt > 0 ? (speed - this.lastSpeed) / dt : 0; // metres per second per second
+    this.lastSpeed = speed;
+    const share = 1 - Math.exp(-dt * 7);
+    this.push = lerp(this.push, clamp(gain * 0.016, -0.12, 0.14), share);
+    this.bank = lerp(this.bank, clamp((speed * veer) / GRAVITY, -0.16, 0.16), share);
+  }
+
+  swingBothArms(pace, moving, { lean, chestTurn }) {
     this.arms.forEach(({ side }, i) => {
-      const upper = 0.03 + swing * side * lerp(0.4, 0.75, haste) * moving;
-      const bend = lerp(0.2, 1.25, haste * moving) + Math.max(0, upper) * 0.3;
-      this.swingArm(i, { upper, fore: upper + bend }, lean * 0.6, -turn);
+      const arm = armInStep(pace, this.phase, side);
+      const upper = lerp(0.03, arm.upper, moving);
+      const bend = lerp(0.2, arm.bend, moving);
+      // bent arms cross a little in front of the body as they come forward
+      const yaw = side * 0.18 * bend * moving;
+      const palmDown = 0.45 * bend * moving;
+      this.swingArm(i, { upper, fore: upper + bend, yaw, palmDown }, lean * 0.6, chestTurn);
     });
   }
 
@@ -300,22 +365,32 @@ export class Person {
      faces; f and s are the right leg and arm, b and o the left ones. The rest is optional:
        depth  what the pose looks like in depth (POSE_DEPTH in poses3d.js)
        hands  where the hands go (HAND_PLACES)
-       speed  metres per second he is walking, backward if negative
+       speed  metres per second he is walking, backward if negative; aside  and to his right, if he does not turn
        mood, isTalking   for the face */
   takePose(
     pose,
     time,
-    { depth = flatDepth(), hands = NO_HANDS, speed = 0, mood = MOODS.calm, isTalking = false } = {},
+    {
+      depth = flatDepth(),
+      hands = NO_HANDS,
+      speed = 0,
+      aside = 0,
+      mood = MOODS.calm,
+      isTalking = false,
+    } = {},
   ) {
     const dt = this.passed(time);
     const { lean } = pose;
-    this.advance(speed, dt);
-    const moving = clamp(Math.abs(speed) / 0.4, 0, 1) * (1 - depth.kneel);
-    const swing = Math.cos(this.phase * Math.PI * 2) * moving;
-    this.standInPose(pose, depth, { speed, moving, swing });
-    const chestTurn = depth.chestTurn - swing * 0.08;
-    this.chest.rotation.set(depth.chestRoll, chestTurn - this.hips.rotation.y, -lean, 'YXZ');
-    const freeSwing = swing * 0.28 * (1 - depth.grip);
+    const stepping = this.turnSteps(speed, aside, dt);
+    const pace = this.paceFor(stepping);
+    this.advance(pace, stepping, dt, this.way);
+    const moving = clamp(Math.abs(stepping) / 0.4, 0, 1) * (1 - depth.kneel);
+    const body = bodyInStep(pace, this.phase);
+    this.standInPose(pose, depth, { pace, moving, body });
+    const chestTurn = depth.chestTurn + body.chestTurn * moving;
+    this.bendBack(lean, chestTurn, depth.chestRoll);
+    const armSwing = armInStep(pace, this.phase, 1).upper - pace.arms.rest; // of the right arm
+    const freeSwing = armSwing * 0.8 * moving * (1 - depth.grip);
     const swordSwing = this.isSwordDrawn ? freeSwing * 0.2 : freeSwing;
     const swordTurn = swordSwing - depth.swordBack;
     const swordArm = { upper: pose.sU + swordTurn, fore: pose.sF + swordTurn };
@@ -327,14 +402,14 @@ export class Person {
     if (this.isSwordDrawn) this.gripWithBoth(depth.grip);
     this.placeHands(hands, dt);
     this.turnHead(lean, chestTurn, depth.headNod);
-    this.swingSkirt(speed, dt);
+    this.swingSkirt(speed, dt, aside);
     const behind = Math.max(0, -Math.min(pose.fT, pose.bT)) * (1 - depth.kneel);
-    this.waveCape(0.06 + Math.abs(speed) * 0.06, time, { lean, behind });
+    this.waveCape(0.06 + Math.abs(stepping) * 0.06, time, { lean, behind });
     this.face.update(time, dt, { mood, isTalking });
   }
 
   // the hips and legs of a flat pose: its feet on the ground, or a knee
-  standInPose(pose, depth, { speed, moving, swing }) {
+  standInPose(pose, depth, { pace, moving, body }) {
     const footOf = (thigh, shin, side, out, toeOut, kneel) => {
       const heelUp = clamp(-shin - 0.3, 0, 0.6) * (1 - kneel); // a foot far behind stands on its toes
       return {
@@ -351,10 +426,14 @@ export class Person {
     ];
     const reach = (thigh, shin) => Math.cos(thigh) * THIGH + Math.cos(shin) * SHIN;
     const standing = ANKLE + Math.max(reach(pose.fT, pose.fS), reach(pose.bT, pose.bS));
-    const height = lerp(standing - depth.crouch, KNEEL_HEIGHT, depth.kneel);
-    standOn(this.hips, this.legs, this.stepFeet(feet, speed, moving), {
-      height: Math.min(height, HIP),
-      turn: depth.hipTurn + swing * 0.08,
+    const height = Math.min(lerp(standing - depth.crouch, KNEEL_HEIGHT, depth.kneel), HIP);
+    const walkingHeight = Math.min(height, pace.height) + body.height - pace.height;
+    const hipsAside = (this.isSteppingBack ? 1 : -1) * this.way.aside * SIDE_STEP.hips; // turned the way he goes
+    standOn(this.hips, this.legs, this.stepFeet(feet, pace, moving, this.way), {
+      height: lerp(height, walkingHeight, moving),
+      aside: body.aside * moving,
+      turn: depth.hipTurn + (body.turn + hipsAside) * moving,
+      roll: body.roll * moving,
       hipHeight: HIP,
     });
   }

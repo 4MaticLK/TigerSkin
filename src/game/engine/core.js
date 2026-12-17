@@ -1,5 +1,6 @@
 /* Shared basics: canvas, maths, input, sound, music, text and panel helpers. */
 import { tr } from './lang.js';
+import { Settings } from './settings.js';
 
 export const W = 1280;
 export const H = 720;
@@ -40,6 +41,7 @@ const canvasPoint = event => {
   };
 };
 const onKeyDown = event => {
+  lastInput.source = 'keyboard';
   const k = event.key.toLowerCase();
   if (BLOCK_DEFAULT.includes(k)) event.preventDefault();
   if (!down[k]) hit[k] = true;
@@ -53,12 +55,24 @@ const onBlur = () => {
   for (const k in down) down[k] = false;
 };
 const onMouseDown = event => {
+  lastInput.source = 'keyboard'; // the mouse and the keyboard share one set of hints
   click = canvasPoint(event);
   canvas.focus();
   audio();
 };
 const onMouseMove = event => {
   mouse = { ...canvasPoint(event), t: performance.now() };
+};
+/* The wheel counts as a key: one 'wheelup' or 'wheeldown' for every notch. A touchpad sends many small turns, so they
+   are added up until they make a notch. */
+const WHEEL_NOTCH = 60;
+let wheelTurn = 0;
+const onWheel = event => {
+  if (Math.sign(event.deltaY) !== Math.sign(wheelTurn)) wheelTurn = 0;
+  wheelTurn += event.deltaY;
+  if (Math.abs(wheelTurn) < WHEEL_NOTCH) return;
+  hit[wheelTurn > 0 ? 'wheeldown' : 'wheelup'] = true;
+  wheelTurn = 0;
 };
 // start listening for keys and the mouse; returns a function that stops listening
 export function bindInput() {
@@ -67,12 +81,14 @@ export function bindInput() {
   addEventListener('blur', onBlur);
   canvas.addEventListener('mousedown', onMouseDown);
   canvas.addEventListener('mousemove', onMouseMove);
+  canvas.addEventListener('wheel', onWheel, { passive: true });
   return () => {
     removeEventListener('keydown', onKeyDown);
     removeEventListener('keyup', onKeyUp);
     removeEventListener('blur', onBlur);
     canvas.removeEventListener('mousedown', onMouseDown);
     canvas.removeEventListener('mousemove', onMouseMove);
+    canvas.removeEventListener('wheel', onWheel);
     onBlur();
   };
 }
@@ -82,6 +98,72 @@ export function clearFrameInput() {
   click = null;
 }
 export const pressed = (...keys) => keys.some(k => hit[k]);
+
+/* ---------- virtual keys: other ways to play press the same keys ---------- */
+/* A game controller (gamepad.js) or a touch screen (touch.js) presses and releases keys by name, as 'w' or ' ' (Space), and the
+   rest of the game cannot tell them from the keyboard. lastInput.source says which of 'keyboard', 'pad' or 'touch' was
+   used last, so that the hints on screen can name its buttons. */
+export const lastInput = { source: 'keyboard' };
+export function pressKey(key) {
+  if (!down[key]) hit[key] = true;
+  down[key] = true;
+}
+export function releaseKey(key) {
+  down[key] = false;
+}
+// press a key again while it is held, for a menu that the stick runs down (the key was released a frame before)
+export function repeatKey(key) {
+  hit[key] = true;
+}
+// a tap on a touch screen is a click where the finger was (event: anything with clientX and clientY, in CSS pixels)
+export function tapAt(event) {
+  click = canvasPoint(event);
+  audio();
+}
+
+/* A source other than the keyboard names its buttons in the hints. It registers: stickLabel (the word for the stick),
+   labelFor(word, context), which gives a button's name for a key's name or null, and context(), which says where the
+   player is ('map', 'menu', 'action', ...), since a button does different things in each. */
+const hintSources = {};
+export function registerHintSource(source, hints) {
+  hintSources[source] = hints;
+}
+const STICK_KEYS = /\b(?:W A S D|WASD|A \/ D|A D|W \/ S)\b/g;
+const SENTENCE_KEYS = /\b(?:Q or Esc|Enter|Esc|Space|Shift)\b/g;
+// a line of hints is 'KEYS  what it does' parts, set apart by four spaces, or 'KEY: what it does'
+const HINT_PART = /^(.{1,14}?)( {2}|: )(.+)$/;
+function nameButtons(phrase, hints, context, onlyThese) {
+  const withStick = phrase.replace(STICK_KEYS, hints.stickLabel);
+  return withStick.replace(onlyThese || /\b[A-Za-z]+\b/g, word => {
+    return hints.labelFor(word, context) || word;
+  });
+}
+// the key caps of a row, as the buttons that do the same, each button once
+export function hintCaps(names, context) {
+  const hints = hintSources[lastInput.source];
+  if (!hints) return names;
+  // two or four direction keys together are the one stick
+  const together = names.join(' ');
+  if (names.length > 1 && together.search(STICK_KEYS) >= 0) return [hints.stickLabel];
+  const buttons = names.map(name => nameButtons(name, hints, context));
+  return buttons.filter((button, i) => button !== buttons[i - 1]);
+}
+// a text that names keys in words or in {braces}: with the keyboard as it is, otherwise with the buttons of the last source
+export function hintLine(str, context) {
+  const hints = hintSources[lastInput.source];
+  if (!hints) return str;
+  const where = context || hints.context();
+  const parts = str.split(/( {4,})/).map(part => {
+    const match = HINT_PART.exec(part);
+    if (!match) return nameButtons(part, hints, where, SENTENCE_KEYS);
+    return (
+      nameButtons(match[1], hints, where) +
+      match[2] +
+      match[3].replace(STICK_KEYS, hints.stickLabel)
+    );
+  });
+  return parts.join('');
+}
 export const confirmPressed = () => pressed('enter', ' ', 'e') || !!click;
 export function inBox(point, x, y, w, h) {
   return !!point && point.x >= x && point.x <= x + w && point.y >= y && point.y <= y + h;
@@ -104,7 +186,7 @@ export function audio() {
       masterGain.gain.value = 0.5;
       masterGain.connect(audioCtx.destination);
       musicGain = audioCtx.createGain();
-      musicGain.gain.value = 0.8;
+      musicGain.gain.value = Music.on ? 0.8 : 0; // 0.8 is music's share of the volume, 0 is muted
       musicGain.connect(masterGain);
     } catch {
       audioCtx = null;
@@ -210,6 +292,10 @@ export function sfx(sound) {
     case 'hoof':
       noise(t, 0.05, 'lowpass', 360 + Math.random() * 80, 1, 0.16);
       break;
+    case 'whistle': // two fingers: up, then long and down
+      tone(t, 1500, 0.2, 'sine', 0.09, 2300);
+      tone(t + 0.24, 2350, 0.5, 'sine', 0.1, 1350);
+      break;
     case 'oath':
       [523, 659, 784, 1047].forEach((freq, i) => tone(t + i * 0.1, freq, 1.4, 'sine', 0.07));
       break;
@@ -232,7 +318,7 @@ export const MOODS = {
   sad: { root: 164.8, scale: [0, 2, 3, 5, 7, 8, 10], gap: [1.3, 2.8], vol: 0.035 },
 };
 export const Music = {
-  on: true,
+  on: Settings.get('music'), // kept in the settings, so the choice outlasts the page
   mood: null,
   timer: 0,
   drone: null,
@@ -254,6 +340,7 @@ export const Music = {
   },
   toggle() {
     this.on = !this.on;
+    Settings.set('music', this.on);
     if (musicGain) musicGain.gain.value = this.on ? 0.8 : 0;
   },
   update(dt) {
@@ -338,10 +425,18 @@ export function keyCapsWidth(names, size) {
   const widths = names.map(name => keyCapWidth(name, size) + CAP_GAP);
   return widths.reduce((sum, width) => sum + width, -CAP_GAP);
 }
+// {W} {A} {S} {D} is one stick for a pad, and each cap then names its button
+function padCaps(str) {
+  const hints = hintSources[lastInput.source];
+  if (!hints) return str;
+  const together = str.replace(/\{W\} \{A\} \{S\} \{D\}/g, '{WASD}');
+  const context = hints.context();
+  return together.replace(/\{([^}]+)\}/g, (cap, name) => `{${nameButtons(name, hints, context)}}`);
+}
 /* Italic text in which {L}, {Space} and the like are drawn as key caps. Centred on x; returns the total width. With
    draw false it only measures. */
 export function keyText(str, x, y, size, color, draw = true) {
-  const parts = tr(String(str)).split(/\{([^}]+)\}/);
+  const parts = padCaps(tr(String(str))).split(/\{([^}]+)\}/);
   const capSize = Math.round(size * 0.78);
   const widths = parts.map((part, i) => {
     if (i % 2) return keyCapWidth(part, capSize) + CAP_GAP;

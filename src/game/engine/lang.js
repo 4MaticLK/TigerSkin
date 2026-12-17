@@ -89,8 +89,9 @@ export const Lang = {
 // a piece cut out of a template: "the road bandit", "Pearls", "3 arrows."; tried as given, then capitalised, then
 // without its article, since the code that builds these strings often lowercases a name or puts "the" before it
 let failed = false;
+const ROMAN_NUMERAL = /^[IVX]+$/; // a smith's grade reads the same in Georgian
 function piece(a) {
-  if (!LATIN.test(a)) return a;
+  if (!LATIN.test(a) || ROMAN_NUMERAL.test(a)) return a;
   const bare = a.replace(/^(the|a|an) /i, '');
   for (const v of [a, cap(a), bare, cap(bare), 'The ' + bare]) {
     const r = find(v);

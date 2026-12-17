@@ -55,19 +55,26 @@ Object.assign(LOOK, {
     crown: true,
     noSword: true,
   },
+  /* The proud daughter of King Parsadan, in her garden tower. Told apart from Tinatin (purple, ermine, a gold circlet)
+     by colour and by shape: a slim saffron gown with a gold girdle, a long rose veil that falls to her knees, pearls
+     across her brow and on her breast, and two long black braids tied with gold, after the player's sketches. Her
+     captive and freed looks are in chapter5/art.js and chapter6/art.js. */
   nestan: {
-    cloth: '#a83248',
-    clothDark: '#701e30',
-    trim: '#f0c860',
-    leg: '#701e30',
-    legDark: '#4e1522',
+    cloth: '#d6952c',
+    clothDark: '#97601a',
+    trim: '#a8344e',
+    leg: '#7e2a3c',
+    legDark: '#561c2a',
     skin: '#e2b08c',
     hair: '#140c08',
+    sash: '#e3b85a',
     dress: true,
     longHair: true,
+    braids: '#e3b85a', // the gold ties at their ends (view3d/drapes.js)
     hat: 'veil',
-    veil: '#f8f0e2',
-    crown: true,
+    veil: '#d98497',
+    veilHem: 0.42, // metres above the ground: to the knees
+    pearls: '#f4ecd8', // view3d/jewels.js
     noSword: true,
   },
   asmatYoung: {

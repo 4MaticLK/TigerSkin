@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { clamp, lerp } from '../engine/core.js';
 import { disposeMaterials, makeFigureMaterials } from './figureMaterials.js';
 import { footAt, gaitAt } from './gaits.js';
+import { footInLeap, leapTilt } from './leaping.js';
 import { bakeSkinned, makeBones, ramp, skinnedMeshes } from './rig.js';
 import { mixColor } from './shapes.js';
 import { paintBy, tubeSheet } from './sheets.js';
@@ -208,6 +209,7 @@ export class FourLegged {
     this.legs = LEGS.map(({ isFore }, i) => {
       const [x, y, , upperLength, lowerLength] = isFore ? measures.foreLeg : measures.hindLeg;
       return {
+        isFore,
         hip: bones[`hip${i}`],
         knee: bones[`knee${i}`],
         ankle: bones[`ankle${i}`],
@@ -226,8 +228,9 @@ export class FourLegged {
      lean    rolls the animal into a turn, in radians
      climb   the slope of the ground along its body, in radians
      phase   how far it is through its stride. The rider's horse passes its own, so that the hoofbeats heard are the
-             ones seen; other animals leave it out and it is worked out from their speed. */
-  pose(speed, time, dt, { lean = 0, climb = 0, phase = null } = {}) {
+             ones seen; other animals leave it out and it is worked out from their speed.
+     leap    how far it is through a leap, 0 to 1, or null on the ground (see leaping.js) */
+  pose(speed, time, dt, { lean = 0, climb = 0, phase = null, leap = null } = {}) {
     const gait = gaitAt(speed);
     if (phase === null) this.phase += (speed / gait.stride) * dt;
     else this.phase = phase;
@@ -236,10 +239,12 @@ export class FourLegged {
     const rock = gait.rock * Math.cos(cycle + 0.4);
     this.body.position.y = height;
     this.body.rotation.z = rock;
-    this.root.rotation.set(lean, this.root.rotation.y, climb, 'YZX');
+    const tilt = leap === null ? 0 : leapTilt(leap);
+    this.root.rotation.set(lean, this.root.rotation.y, climb + tilt, 'YZX');
     const stepping = clamp(Math.abs(speed) / 0.9, 0, 1); // the feet settle under the body as it stops
     this.legs.forEach((leg, i) => {
-      const foot = footAt(gait, i, this.phase);
+      const step = footAt(gait, i, this.phase);
+      const foot = leap === null ? step : footInLeap(step, leg.isFore, leap);
       this.placeFoot(leg, foot, stepping, height, rock);
     });
     this.moveNeckAndHead(speed, time, cycle);

@@ -133,8 +133,28 @@ export const TEMPLATES = [
     '{0}   Chapter {1} of {2}   {3}      Q or Esc to close',
     '{0}   თავი {1} / {2}   {3}      Q ან Esc — დახურვა',
   ],
+  // a controller or a touch screen names other buttons in the same lines
+  ['Choose line {0} (tap a line):', 'აირჩიე სტრიქონი {0} (შეეხე სტრიქონს):'],
+  ['Choose line {0} (press {1}, or click):', 'აირჩიე სტრიქონი {0} (დააჭირე {1}, ან დააწკაპუნე):'],
+  ['{0}   Chapter {1} of {2}   {3}      {4}', '{0}   თავი {1} / {2}   {3}      {4}'],
   ['Restart {0} from the beginning? Y / N', 'დავიწყოთ თავიდან: {0}? Y / N'],
+  ['Restart {0} from the beginning? {1}', 'დავიწყოთ თავიდან: {0}? {1}'],
   ['Speak with {0}', 'საუბარი: {0}'],
+  // the Saves screen: when a backup was made ("today 14:05", "Dec 14 21:30"), and where an export went
+  ['today {0}', 'დღეს {0}'],
+  ['Jan {0} {1}', '{0} იან. {1}'],
+  ['Feb {0} {1}', '{0} თებ. {1}'],
+  ['Mar {0} {1}', '{0} მარ. {1}'],
+  ['Apr {0} {1}', '{0} აპრ. {1}'],
+  ['May {0} {1}', '{0} მაი. {1}'],
+  ['Jun {0} {1}', '{0} ივნ. {1}'],
+  ['Jul {0} {1}', '{0} ივლ. {1}'],
+  ['Aug {0} {1}', '{0} აგვ. {1}'],
+  ['Sep {0} {1}', '{0} სექ. {1}'],
+  ['Oct {0} {1}', '{0} ოქტ. {1}'],
+  ['Nov {0} {1}', '{0} ნოე. {1}'],
+  ['Dec {0} {1}', '{0} დეკ. {1}'],
+  ['Saved to {0} in your downloads.', 'შენახულია ჩამოტვირთვებში: {0}.'],
   ['Optional: {0}', 'სურვილისამებრ: {0}'],
 
   // ---------- mini-games ----------
@@ -169,6 +189,28 @@ export const TEMPLATES = [
   [
     "Beat the port champion in the square, with wooden blades. The crowd's wagers came to you. (+{0})",
     'მოედანზე, ხის ხმლებით, აჯობე ნავსადგურის ფალავანს. ხალხის ნიძლავი შენ გერგო. (+{0})',
+  ],
+
+  // ---------- Chapter 3's errands ----------
+  [
+    "Won back a robbed merchant's silk from the bandits in the hills, and took the tenth he offered. (+{0})",
+    'გაძარცვულ ვაჭარს მთის ავაზაკებს წართმეული აბრეშუმი დაუბრუნე და შემოთავაზებული მეათედი აიღე. (+{0})',
+  ],
+  [
+    "Won back a robbed merchant's silk from the bandits in the hills, and would take none of it. He gave you his seal. (+{0})",
+    'გაძარცვულ ვაჭარს მთის ავაზაკებს წართმეული აბრეშუმი დაუბრუნე და არაფერი გამოართვი. თავისი ბეჭედი გაჩუქა. (+{0})',
+  ],
+  [
+    'Cut down a horse thief in the reeds at the border, and took his purse. (+{0})',
+    'საზღვრის ლერწმიანში ცხენის ქურდი მოკალი და ქისა წაართვი. (+{0})',
+  ],
+  [
+    "Brought a young soldier's stolen mare home to the border camp. He gave you his mother's crane feather. (+{0})",
+    'ახალგაზრდა მეომარს მოპარული ფაშატი საზღვრის ბანაკში დაუბრუნე. დედამისის წეროს ბუმბული გაჩუქა. (+{0})',
+  ],
+  [
+    "Helped a court poet finish his shairi on the king's hunt. (+{0} max health)",
+    'კარის მელექსეს მეფის ნადირობაზე შაირის დასრულებაში დაეხმარე. (+{0} სიცოცხლე)',
   ],
 
   // ---------- Chapter 4 ----------
@@ -320,6 +362,8 @@ export const TEMPLATES = [
   ['{0}  ·  {1}', '{0}  ·  {1}'],
   ['{0}: {1}', '{0}: {1}'],
   ['{0}, {1}', '{0}, {1}'],
+  // a chapter named by its number alone (a save backup's label when no title is known): after every other "Chapter"
+  ['Chapter {0}', 'თავი {0}'],
 ];
 
 /* Pieces that only ever appear inside the strings above: lowercased names, words cut from a longer name. */

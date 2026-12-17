@@ -6,17 +6,23 @@ A story game after Shota Rustaveli's 12th-century Georgian poem _The Knight in t
 
 ## Controls
 
-|                  |                                                                                   |
-| ---------------- | --------------------------------------------------------------------------------- |
-| Ride             | W ride on, A/D steer, S rein in (hold to back up), hold Shift to gallop           |
-| Walk             | WASD or arrow keys; hold Shift to creep past guards at night                      |
-| Talk / interact  | E                                                                                 |
-| Next line / page | Enter                                                                             |
-| Oath ledger      | Q                                                                                 |
-| Pause and help   | Esc (M music, R restart the chapter)                                              |
-| Duels            | A / D move · J high cut · K low cut · L parry (tap) or block (hold) · Space dodge |
+|                  |                                                                                                                                                                                                                               |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ride             | W ride on, A/D steer, S rein in (hold to back up), hold Shift to gallop                                                                                                                                                       |
+| Spur and leap    | F for a burst of speed (it costs the horse strength), Space to leap fallen trees                                                                                                                                              |
+| Off the horse    | H to get off, H again to get back on, or to whistle for the horse from afar                                                                                                                                                   |
+| Walk             | WASD or arrow keys; hold Shift to creep past guards at night                                                                                                                                                                  |
+| Talk / interact  | E                                                                                                                                                                                                                             |
+| Next line / page | Enter                                                                                                                                                                                                                         |
+| Oath ledger      | Q                                                                                                                                                                                                                             |
+| Pause and help   | Esc (M music, R restart the chapter, O settings, S saves)                                                                                                                                                                     |
+| Duels            | WASD move, as you see it · J high cut · K low cut · L parry (tap) or block (hold) · Space dodge (with WASD: that way)                                                                                                         |
+| Controller       | Stick or D-pad to move, A talk or dodge, B horse, X spur, Y leap, Start pause · in a duel X high cut, Y low cut, B or a shoulder button or LT parry (tap) or block (hold). The full layout is in `src/game/engine/gamepad.js` |
+| Touch            | On a phone or tablet: a stick under the left thumb, buttons under the right thumb, and a tap moves the story on                                                                                                               |
 
 The game saves by itself in your browser; press Continue on the title screen to pick up where you left off.
+
+Settings (O in the pause menu, or "Settings" on the title screen) hold the difficulty (Story, Normal or Hard), music, screen shake and text speed. They are kept apart from the save, so a new game keeps them. The Saves screen (S, or "Saves" on the title screen) lists the last five backups the game keeps, goes back to one, and exports the save to a file or imports one.
 
 ## Run it yourself
 

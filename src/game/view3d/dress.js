@@ -6,14 +6,20 @@ import { skirtParts, torsoParts } from './costume.js';
 import { capeParts, veilParts } from './drapes.js';
 import { faceParts } from './faces.js';
 import { hatParts } from './hats.js';
+import { necklaceParts } from './jewels.js';
 import { armParts, legParts } from './limbs.js';
+import { mantleParts } from './mantle.js';
+import { peltParts } from './pelt.js';
 import { BIND, EYES, FACE_CENTRE, PERSON_BONES, placedAt } from './personBones.js';
 import { bakeSkinned, ramp } from './rig.js';
+import { wildHairParts } from './wildHair.js';
 
 export const PERSON_BONE_NAMES = Object.keys(PERSON_BONES);
 
 const SHAPES_KEPT = 40; // costumes kept baked; the one used longest ago is given back first
-const kept = new Map(); // look -> Map(way of showing -> { paint, ink, bladeLength }), the last used at the end
+/* what is in a look, as text -> Map(way of showing -> { paint, ink, bladeLength }), the last used at the end. The look
+   itself would not do as the key: the hero's gear makes a new one, with the same in it, each time he enters a region. */
+const kept = new Map();
 
 /* { paint, ink, bladeLength }: the baked shapes of a person, and how far the tip of the drawn blade is from the hand
    (0 when no blade is drawn). The options are those of Person. */
@@ -22,9 +28,10 @@ export function personShapes(
   { riding = false, sitting = false, bow = false, armed = false },
 ) {
   const key = [riding, sitting, bow, armed].join();
-  const shapes = kept.get(look) || new Map();
-  kept.delete(look);
-  kept.set(look, shapes);
+  const lookKey = JSON.stringify(look);
+  const shapes = kept.get(lookKey) || new Map();
+  kept.delete(lookKey);
+  kept.set(lookKey, shapes);
   if (!shapes.has(key)) shapes.set(key, dress(look, { riding, sitting, bow, armed }));
   forgetOldShapes();
   return shapes.get(key);
@@ -32,13 +39,13 @@ export function personShapes(
 
 // a figure still showing a forgotten shape keeps it; it is only sent to the graphics card again when next drawn
 function forgetOldShapes() {
-  for (const [look, shapes] of kept) {
+  for (const [lookKey, shapes] of kept) {
     if (kept.size <= SHAPES_KEPT) return;
     for (const { paint, ink } of shapes.values()) {
       paint.dispose();
       ink.dispose();
     }
-    kept.delete(look);
+    kept.delete(lookKey);
   }
 }
 
@@ -53,7 +60,10 @@ function dress(look, { riding, bow, armed }) {
     ...legParts(look, 1),
     ...headParts(look),
     ...capeParts(look),
-    ...veilParts(look),
+    ...veilParts(look, { riding }),
+    ...peltParts(look),
+    ...mantleParts(look),
+    ...necklaceParts(look),
   ];
   if (!look.noSword) parts.push(...sabreParts(look, isDrawn));
   if (bow) parts.push(...bowParts());
@@ -75,7 +85,7 @@ function headParts(look) {
     const share = ramp(centreY - 0.1, centreY - 0.24, y);
     return { head: 1 - share, chest: share };
   };
-  return [...faceParts(look), ...hatParts(look)].map(part => {
+  return [...faceParts(look), ...wildHairParts(look), ...hatParts(look)].map(part => {
     const offset = part.onEyes ? [EYES[0], EYES[1], 0] : [0, 0, 0];
     const [atX, atY, atZ] = part.at || [0, 0, 0];
     const placed = {

@@ -239,7 +239,7 @@ Object.assign(LOOK, {
     moustache: true,
     noSword: true,
   },
-  // "on her head a black veil, beneath she was clad in green" (1109)
+  // "on her head a black veil, beneath she was clad in green" (1109); a captive, without her pearls or her gold girdle
   nestanCaptive: lookWithout(
     {
       ...LOOK.nestan,
@@ -249,8 +249,11 @@ Object.assign(LOOK, {
       legDark: '#143a22',
       trim: '#d8c890',
       veil: '#1e1a20',
+      braids: '#3a2a22', // tied with plain cord
     },
     'crown',
+    'pearls',
+    'sash',
   ),
   surkhavi: {
     cloth: '#2a4a7a',

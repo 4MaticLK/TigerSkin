@@ -5,6 +5,8 @@ import {
   W,
   click,
   confirmPressed,
+  hintLine,
+  lastInput,
   ctx,
   font,
   hit,
@@ -17,6 +19,8 @@ import {
   wrap,
 } from './core.js';
 import { animate, drawFighter, makeFighter } from './fighter.js';
+import { Settings } from './settings.js';
+import { SettingsMenu } from './settingsMenu.js';
 import {
   PAPER,
   THEMES,
@@ -35,6 +39,7 @@ import { Lang, tr } from './lang.js';
 import { drawBust } from '../view3d/portraits.js';
 import { SceneTheatre, canShow3D, drawEmptyPlace } from '../view3d/theatre.js';
 import { drawPauseMenu } from './pauseMenu.js';
+import { SavesScreen } from './savesScreen.js';
 /* Dialogue with portraits, narration cards, side-view stage scenes, the shairi verse puzzle,
    the oath ledger, pause menu, toasts and fades. */
 
@@ -153,7 +158,7 @@ export const Dialog = {
       cur.fresh = false;
       return;
     }
-    cur.shown = Math.min(cur.text.length, cur.shown + dt * 60);
+    cur.shown = Math.min(cur.text.length, cur.shown + dt * Settings.textCharsPerSecond());
     const full = cur.shown >= cur.text.length;
     if (cur.choices) {
       if (!full && confirmPressed()) {
@@ -316,7 +321,7 @@ export const Card = {
     ctx.globalAlpha = 1;
     const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 300);
     ctx.globalAlpha = pulse;
-    text('Enter ▸', W - 90, H - 44, 20, '#d9a441', 'center', true);
+    text(hintLine('Enter ▸'), W - 90, H - 44, 20, '#d9a441', 'center', true);
     ctx.globalAlpha = 1;
   },
 };
@@ -511,12 +516,12 @@ export const Shairi = {
     }
     if (cur.done) {
       text(cur.v.reward, W / 2, y0 + 400, 21, '#5a2a14', 'center', true, '', false);
-      text('Enter ▸', W / 2, y0 + h - 40, 20, '#8a5a2a', 'center', true, '', false);
+      text(hintLine('Enter ▸'), W / 2, y0 + h - 40, 20, '#8a5a2a', 'center', true, '', false);
       return;
     }
     const slot = cur.v.slots[cur.slot];
     text(
-      `Choose line ${cur.v.lines.length + cur.slot + 1} (press 1, 2 or 3, or click):`,
+      choosePrompt(cur.v.lines.length + cur.slot + 1),
       W / 2 + shakeX,
       y0 + 360,
       18,
@@ -593,7 +598,14 @@ export const Fade = {
   },
 };
 
-/* Overlays: the ledger (Q) and the pause menu (Esc). */
+// the verse puzzle's instruction, naming what the player's hand is on: a keyboard, a pad or a finger
+function choosePrompt(lineNumber) {
+  if (lastInput.source === 'touch') return `Choose line ${lineNumber} (tap a line):`;
+  const keys = lastInput.source === 'pad' ? 'A, B or X' : '1, 2 or 3';
+  return `Choose line ${lineNumber} (press ${keys}, or click):`;
+}
+
+/* Overlays: the ledger (Q), the pause menu (Esc) and, opened from the pause menu, the settings (O). */
 export const Overlay = {
   mode: null,
   confirmRestart: false,
@@ -604,6 +616,12 @@ export const Overlay = {
     if (mode === 'ledger') this.page = CHAPTER.num;
   },
   update() {
+    if (SavesScreen.active) {
+      SavesScreen.update();
+      // a loaded save has started the game: the pause menu is over
+      if (SavesScreen.startedGame) this.mode = null;
+      return;
+    }
     if (this.mode === 'ledger') {
       // one page per chapter reached; A / D or the arrows turn the pages
       const last = Story.state.chapter || CHAPTER.num;
@@ -616,6 +634,11 @@ export const Overlay = {
       } else if (pressed('q', 'escape', 'enter') || click) {
         this.mode = null;
       }
+      return;
+    }
+    if (this.mode === 'settings') {
+      if (pressed('m')) Music.toggle();
+      if (SettingsMenu.update()) this.mode = 'pause';
       return;
     }
     if (this.mode === 'pause') {
@@ -639,11 +662,21 @@ export const Overlay = {
         this.confirmRestart = true;
       } else if (pressed('q')) {
         this.open('ledger');
+      } else if (pressed('s')) {
+        SavesScreen.open(null);
+      } else if (pressed('o')) {
+        this.mode = 'settings';
+        SettingsMenu.open();
+        sfx('select');
       }
     }
   },
   render() {
     if (!this.mode) return;
+    if (SavesScreen.active) {
+      SavesScreen.render();
+      return;
+    }
     ctx.fillStyle = 'rgba(10,6,4,0.65)';
     ctx.fillRect(0, 0, W, H);
     if (this.mode === 'ledger') {
@@ -707,9 +740,10 @@ export const Overlay = {
         last > 1
           ? `${n > 1 ? '◀ A' : '     '}   Chapter ${n} of ${last}   ${n < last ? 'D ▶' : '     '}      `
           : '';
-      text(turn + 'Q or Esc to close', W / 2, 610, 17, '#d9a441', 'center', true);
+      text(turn + hintLine('Q or Esc to close'), W / 2, 610, 17, '#d9a441', 'center', true);
       return;
     }
-    drawPauseMenu(this.confirmRestart);
+    if (this.mode === 'settings') SettingsMenu.render();
+    else drawPauseMenu(this.confirmRestart);
   },
 };

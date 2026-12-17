@@ -10,6 +10,7 @@ import {
   ell,
   font,
   lerp,
+  pressed,
   rng,
   sfx,
   star,
@@ -19,10 +20,14 @@ import { Field } from './field.js';
 import { Kit } from './kit.js';
 import { LOOK, shade } from './fighter.js';
 import { drawFire, drawLeaves, finishFrame, makeLeaves, updateLeaves } from './paint.js';
-import { CHAPTER, REGIONS } from './script.js';
+import { CHAPTER, REGIONS, Story } from './script.js';
 import { tr } from './lang.js';
+import { isAtFallenTree } from './fallenTrees.js';
+import { drawKeyLines, drawMountPrompt, drawPrompt, drawStrength } from './worldHud.js';
 import { toPixels } from '../view3d/measure.js';
+import { Steed } from '../view3d/steed.js';
 import { View3D } from '../view3d/view3d.js';
+import { Difficulty } from './difficulty.js';
 /* The world between scenes: painted top-down maps built from a region spec, riding, collisions, NPCs, deer, camera,
    and the guiding star that points to the current objective. A region with an entry in
    REGION_VIEWS is ridden and drawn in 3D instead (src/game/view3d); its people, collisions and scenes still live here. */
@@ -306,19 +311,25 @@ export function paintBoat(layer, x, y, a, color) {
   layer.restore();
 }
 
-export function buildRegion(spec) {
+/* Lay out a region from its description, and paint its top-down map. isPainted false is for a region shown in 3D, where
+   the painting is never seen: it then goes onto canvases of a single pixel, which cost no memory (a full pair takes
+   over 30 MB). The painting is still gone through, because it takes numbers from the same `random` as the places of
+   the rocks and trees, which must not move. */
+export function buildRegion(spec, isPainted = true) {
   const { w, h, pal: palette } = spec;
   const random = rng(spec.seed);
   const makeCanvas = () => {
     const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
+    canvas.width = isPainted ? w : 1;
+    canvas.height = isPainted ? h : 1;
     return canvas;
   };
   const ground = makeCanvas();
   const canopy = makeCanvas();
-  const layer = ground.getContext('2d');
-  const canopyLayer = canopy.getContext('2d');
+  // a canvas in ordinary memory skips what falls outside it, so painting on a single pixel costs next to nothing
+  const memory = { willReadFrequently: !isPainted };
+  const layer = ground.getContext('2d', memory);
+  const canopyLayer = canopy.getContext('2d', memory);
   const obstacles = [];
   const rects = [];
   const lights = [];
@@ -725,7 +736,8 @@ export function buildRegion(spec) {
     paintTree(layer, canopyLayer, t.x, t.y, t.r, palette, random);
     obstacles.push({ x: t.x, y: t.y, r: 12 });
   }
-  return { spec, ground, canopy, obstacles, trees, rects, fires, lights, w, h };
+  const fallenTrees = []; // across the roads; Field lays them (Field.placesIn)
+  return { spec, ground, canopy, obstacles, trees, fallenTrees, rects, fires, lights, w, h };
 }
 
 /* ---------- top-down figures ----------
@@ -941,7 +953,7 @@ function headTop(look, x, y) {
   const hat = look.hat;
   ctx.strokeStyle = INK;
   ctx.lineWidth = 1.6;
-  if (look.longHair) {
+  if (look.longHair || look.wildHair) {
     ctx.fillStyle = look.hair;
     ell(ctx, x - 6, y, 7.5, 6.5);
   }
@@ -974,7 +986,8 @@ function headTop(look, x, y) {
     ctx.fill();
     ctx.stroke();
   } else if (hat === 'panther') {
-    ctx.fillStyle = topFill(look.spots ? look.cloth : '#c8953f', x, y, 7);
+    const coatFur = look.spots ? look.cloth : '#c8953f';
+    ctx.fillStyle = topFill(look.pelt ? look.pelt.fur : coatFur, x, y, 7);
     ctx.beginPath();
     ctx.arc(x, y, 7, 0, TAU);
     ctx.fill();
@@ -1108,9 +1121,10 @@ export function drawPersonTop(entity, sx, sy, t) {
     ctx.fill();
     ctx.stroke();
   }
-  if (look.cape) {
+  const cape = look.cape || (look.pelt && look.pelt.fur);
+  if (cape) {
     const sway = Math.sin(t * 2.5 + (entity.x || 0)) * 3 + (entity.moving ? 6 : 0);
-    ctx.fillStyle = topFill(look.cape, bx - 10, 0, 16);
+    ctx.fillStyle = topFill(cape, bx - 10, 0, 16);
     ctx.strokeStyle = INK;
     ctx.lineWidth = 1.8;
     ctx.beginPath();
@@ -1120,8 +1134,8 @@ export function drawPersonTop(entity, sx, sy, t) {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    if (look.panther) {
-      ctx.fillStyle = '#3a2410';
+    if (look.pelt) {
+      ctx.fillStyle = look.pelt.spots;
       for (let i = 0; i < 5; i++) ell(ctx, bx - 8 - i * 2.5, -5 + i * 2.5, 1.6, 1.2);
     }
   }
@@ -1301,11 +1315,46 @@ export const World = {
   spotted: null,
   dark: null,
 
+  // the name a region is kept under: two chapters may use the same key
+  idOf(key) {
+    return CHAPTER.num + '/' + key;
+  },
+  // a region of this chapter, laid out the first time it is asked for
+  regionFor(key) {
+    const id = this.idOf(key);
+    if (!this.regions[id]) this.regions[id] = buildRegion(REGIONS[key], !View3D.canShow(id));
+    return this.regions[id];
+  },
+  // the hero as he enters a region: a region may dress him differently; his gear dresses him too (kit.js)
+  heroIn(spec) {
+    return {
+      mounted: !spec.onFoot,
+      look: Kit.look(CHAPTER.hero.name, spec.heroLook || CHAPTER.hero.look) || LOOK.avtandil,
+    };
+  },
+  /* Start getting a region ready while the story is still elsewhere, so that entering it does not stop the game. It is
+     built a little in every frame (View3D.keepPreparing); a flat map needs no such help. */
+  prepare(key) {
+    const id = this.idOf(key);
+    if (!View3D.canShow(id)) return;
+    const people = [this.heroIn(REGIONS[key]), ...this.peopleIn(key)];
+    View3D.prepare(id, this.regionFor(key), people);
+  },
+  // who the chapter would put in a region if the hero entered it now
+  peopleIn(key) {
+    const people = [];
+    const add = npc => {
+      const look = typeof npc.look === 'string' ? LOOK[npc.look] : npc.look;
+      people.push({ ...npc, look });
+      return npc;
+    };
+    CHAPTER.populate(Story.state.flags, add, key);
+    return people.filter(npc => npc.visible !== false && !npc.spot);
+  },
+
   load(key, spawn) {
     const spec = REGIONS[key];
-    const id = CHAPTER.num + '/' + key; // two chapters may use the same region name
-    if (!this.regions[id]) this.regions[id] = buildRegion(spec);
-    this.region = this.regions[id];
+    this.region = this.regionFor(key);
     this.key = key;
     this.npcs = [];
     this.focus = null;
@@ -1313,11 +1362,10 @@ export const World = {
     this.player.y = spawn[1];
     this.player.ang = spawn[2] || 0;
     this.player.vx = this.player.vy = 0;
-    this.player.mounted = !spec.onFoot;
     this.player.alpha = 1;
     this.spotted = null;
-    this.player.look =
-      Kit.look(CHAPTER.hero.name, spec.heroLook || CHAPTER.hero.look) || LOOK.avtandil; // a region may dress the hero differently; his gear dresses him too (kit.js)
+    Steed.reset();
+    Object.assign(this.player, this.heroIn(spec));
     this.deer = [];
     for (const d of spec.deer || []) {
       this.deer.push({
@@ -1331,7 +1379,7 @@ export const World = {
       });
     }
     this.leaves = makeLeaves(spec.pal.leafN || 24);
-    View3D.open(id, this.region);
+    View3D.open(this.idOf(key), this.region);
     this.snapCam();
     Music.set(spec.pal.mood);
   },
@@ -1366,10 +1414,13 @@ export const World = {
       y: clamp(followed.y - H / 2, 0, this.region.h - H),
     };
   },
-  blocked(x, y, r, self) {
+  /* Does anything stand within r of a map point? `self` is left out: the one who wants to go there. takesTrees is for
+     a horse about to leap: fallen trees are then not in its way. */
+  blocked(x, y, r, self, takesTrees = false) {
     const region = this.region;
     const spec = region.spec;
     if (x < r + 20 || y < r + 20 || x > region.w - r - 20 || y > region.h - r - 20) return true;
+    if (!takesTrees && isAtFallenTree(region.fallenTrees, x, y, r)) return true;
     for (const obstacle of region.obstacles) {
       const dx = x - obstacle.x;
       const dy = y - obstacle.y;
@@ -1392,15 +1443,9 @@ export const World = {
       if (polyDist(x, y, cliff.pts) < cliff.w / 2 + r) return true;
     }
     for (const npc of this.npcs) {
-      if (
-        npc !== self &&
-        npc.visible &&
-        !npc.spot &&
-        !npc.ghost &&
-        Math.hypot(x - npc.x, y - npc.y) < r + (npc.mounted ? 22 : 14)
-      ) {
-        return true;
-      }
+      if (npc === self || !npc.visible || npc.spot || npc.ghost) continue;
+      const room = npc.room || (npc.mounted ? 22 : 14);
+      if (Math.hypot(x - npc.x, y - npc.y) < r + room) return true;
     }
     return false;
   },
@@ -1494,7 +1539,12 @@ export const World = {
     return this.region.lights.some(light => Math.hypot(x - light.x, y - light.y) < light.r * 0.55);
   },
   sightRange(n, creeping, lit) {
-    return (n.cone || 170) * (creeping ? 0.7 : 1) * (lit ? 1.3 : 1);
+    return (
+      (n.cone || 170) *
+      (creeping ? 0.7 : 1) *
+      (lit ? 1.3 : 1) *
+      Difficulty.effects().guardSightRange
+    );
   },
   sightClear(ax, ay, bx, by) {
     return (
@@ -1631,7 +1681,9 @@ export const World = {
         (dist < range && aside < 0.55 && this.sightClear(npc.x, npc.y, player.x, player.y)));
     if (seen) {
       npc.alert +=
-        beat * (dist < 38 ? 9 : (1.1 + 2.2 * (1 - dist / range)) * (creeping ? 0.75 : 1));
+        beat *
+        Difficulty.effects().guardAlertRate *
+        (dist < 38 ? 9 : (1.1 + 2.2 * (1 - dist / range)) * (creeping ? 0.75 : 1));
     } else {
       npc.alert = Math.max(0, npc.alert - beat * 0.45);
     }
@@ -1645,8 +1697,9 @@ export const World = {
     this.t += dt;
     const player = this.player;
     if (View3D.isOn) {
-      const isBlocked = (x, y, r) => this.blocked(x, y, r);
+      const isBlocked = (x, y, r, takesTrees) => this.blocked(x, y, r, player, takesTrees);
       View3D.stage.updateHero(player, down, control, isBlocked, dt);
+      Steed.update(this, View3D.stage, control && pressed('h'), control, dt);
     } else if (control) {
       this.moveOnMap(dt);
     }
@@ -1914,31 +1967,13 @@ export const World = {
     }
     if (showPrompt && this.near) {
       const n = this.near;
-      const label = 'E   ' + tr(n.prompt || `Speak with ${n.name.replace(/^The /, 'the ')}`);
-      const { x, y: yy } = this.toScreen(n.x, n.y, { pixels: 44, metres: n.mounted ? 3.2 : 2.4 });
-      ctx.font = font(18, true);
-      const w = ctx.measureText(label).width + 30;
-      ctx.fillStyle = 'rgba(18,10,6,0.65)';
-      ctx.beginPath();
-      ctx.roundRect(x - w / 2, yy - 15, w, 30, 10);
-      ctx.fill();
-      text(label, x, yy, 18, '#fbe9c2', 'center', true);
+      const label = n.prompt || `Speak with ${n.name.replace(/^The /, 'the ')}`;
+      const spot = this.toScreen(n.x, n.y, { pixels: 44, metres: n.mounted ? 3.2 : 2.4 });
+      drawPrompt('E', label, spot);
     }
-    let keys = 'WASD  walk    Shift  creep    E  interact    I  gear    Q  ledger    Esc  pause';
-    if (player.mounted) {
-      keys = 'WASD  ride    Shift  gallop    E  interact    I  gear    Q  ledger    Esc  pause';
-    }
-    if (player.mounted && View3D.isOn) {
-      keys =
-        'W  ride on    A D  steer    S  rein in    Shift  gallop    E  interact    I  gear    Q  ledger    Esc  pause';
-    }
-    ctx.font = font(15, true);
-    const keysWidth = ctx.measureText(tr(keys)).width + 40;
-    ctx.fillStyle = 'rgba(18,10,6,0.4)';
-    ctx.beginPath();
-    ctx.roundRect(24, H - 46, keysWidth, 30, 10);
-    ctx.fill();
-    text(keys, 24 + keysWidth / 2, H - 31, 15, '#efe2c8');
+    if (showPrompt) drawMountPrompt();
+    if (player.mounted && View3D.isOn) drawStrength(View3D.stage.ride);
+    drawKeyLines();
   },
 };
 export function drawFeather(x, y, scale) {

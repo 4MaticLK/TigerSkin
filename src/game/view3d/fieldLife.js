@@ -3,10 +3,10 @@
    merchant; and the things a chapter lays on the ground (CHAPTER.groundItems: Chapter 5's drifted bales). Over the
    picture it paints the alarm of a camp or a beast that has noticed the hero, and a glint over each thing to take up.
    The men of the camps and the beasts themselves are World's npcs, and figures.js draws them. */
-import { CHAPTER } from '../engine/script.js';
+import { CHAPTER, Story } from '../engine/script.js';
 import { Field } from '../engine/field.js';
 import { shopsHere } from '../engine/kit.js';
-import { makeBale, makeDen } from './fieldProps.js';
+import { makeBale, makeDen, makeFallenTree } from './fieldProps.js';
 import { toMetres } from './measure.js';
 import { makeBanditCamp, makeCoinMark } from './props/bandits.js';
 import { drawAlarm, drawGlint } from './screenMarks.js';
@@ -56,12 +56,30 @@ export class FieldLife {
     this.dens = new Models(stage, lair => makeDen(lair.i + 1));
     this.coins = new Models(stage, () => makeCoinMark()); // over a merchant, who may walk about
     this.bales = new Models(stage, () => makeBale());
+    this.fallenTrees = new Models(stage, tree => {
+      return makeFallenTree(tree, stage.spec.pal.trunk, stage.land);
+    });
+  }
+
+  /* Set up the camps and dens before the hero comes (View3D.prepare). Their fires are lights, and a light more or less
+     means that the graphics card has to make ready every material of the region again. */
+  setUpEarly() {
+    const { id, region } = this.stage;
+    const places = Field.placesIn(id, region);
+    this.fallenTrees.show(region.fallenTrees);
+    if (!places) return;
+    this.camps.show(places.camps);
+    this.camps.forEach((model, camp) => {
+      model.userData.setCleared(Story.has(Field.flagKey('camp', camp.i, id)));
+    });
+    this.dens.show(places.lairs);
   }
 
   update(world, dt) {
     const here = this.fieldHere();
     this.camps.show(here ? here.camps : []);
     this.dens.show(here ? here.lairs : []);
+    this.fallenTrees.show(this.stage.fallenTrees);
     const merchants = shopsHere(this.stage.id).map(shop => shop.npc);
     this.coins.show(merchants.filter(npc => npc && npc.visible));
     const items = CHAPTER.groundItems ? CHAPTER.groundItems(world.key) : [];

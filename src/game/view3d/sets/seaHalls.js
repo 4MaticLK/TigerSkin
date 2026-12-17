@@ -391,6 +391,7 @@ function seaKingCourt(set) {
     });
   }
   set.scene.add(panorama('gulan'));
+  set.sky.drawFirst();
 }
 
 // the half-dome inside the iwan: rows of little niches stepping in and up, like muqarnas, and the dark back wall

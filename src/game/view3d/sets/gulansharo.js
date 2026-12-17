@@ -202,6 +202,7 @@ function hangLamps(set) {
 }
 
 function bazaar(set, isDusk) {
+  set.giveRoom({ back: -2.4, camera: { back: -3.4 } }); // the stalls and their buyers stand behind
   set.outdoors(isDusk ? 'dusk' : 'day', isDusk ? { sunTurn: -2 } : {});
   lowerMountains(set, 0.4);
   const paint = PAINTS[isDusk ? 'dusk' : 'day'];
@@ -280,6 +281,7 @@ function canopyParts() {
 }
 
 function tiltYard(set) {
+  set.giveRoom({ camera: { back: -6.8 } }); // the rail before the crowd
   set.outdoors('day');
   lowerMountains(set, 0.4);
   const colorAt = (x, z) => patchwork(x, z, '#c8a46c', '#b8925c', 4, 5);

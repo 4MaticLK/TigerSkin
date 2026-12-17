@@ -1,130 +1,125 @@
 /* The quarry of the archery that the deer of animals.js runs with: a wild goat, a hare and an eagle. Each faces +x
    and stands (or flies) at the origin, and has pose(speed, time, dt) like the deer: speed in metres per second. */
 import * as THREE from 'three';
-import { Deer } from '../animals.js';
-import { bake, clothMaterial, joint, limb, loft, paintedMesh } from '../shapes.js';
-
-// the jointed skeleton with four walking legs that the deer is built on (animals.js keeps it to itself)
-const FourLegged = Object.getPrototypeOf(Deer);
+import {
+  FourLegged,
+  eyeAndEarParts,
+  fourLeggedBones,
+  headPlace,
+  keepShapes,
+  trunkParts,
+} from '../fourLegged.js';
+import { bake, clothMaterial, joint, limb, paintedMesh } from '../shapes.js';
+import { tubeSheet } from '../sheets.js';
 
 /* ---------- the wild goat ----------
-   A deer's skeleton, a little shorter in the leg and deeper in the body, with swept-back horns and a beard. */
-const GOAT_COAT = '#8a7462';
+   Built on the skeleton of fourLegged.js like the deer, a little shorter in the leg and deeper in the body, with
+   swept-back horns and a beard. The measures are explained at the top of fourLegged.js. */
 const GOAT_MEASURES = {
   body: [
-    [-0.56, 0.74, 0.05, 0.04],
-    [-0.5, 0.74, 0.17, 0.13],
+    [-0.58, 0.74, 0.01, 0.01],
+    [-0.55, 0.74, 0.09, 0.07],
+    [-0.48, 0.74, 0.17, 0.13],
     [-0.34, 0.72, 0.22, 0.17],
     [-0.08, 0.71, 0.22, 0.18],
     [0.16, 0.71, 0.23, 0.18],
     [0.32, 0.73, 0.21, 0.15],
     [0.44, 0.75, 0.14, 0.1],
     [0.5, 0.76, 0.05, 0.04],
+    [0.52, 0.76, 0.01, 0.01],
   ],
+  bellyLine: { low: 0.53, high: 0.63 },
   neckAt: [0.34, 0.8],
+  neckBlend: [-0.07, 0.1],
   neck: [
+    [-0.12, -0.12, 0.03, 0.02],
     [-0.06, -0.06, 0.15, 0.1],
     [0.05, 0.1, 0.12, 0.08],
     [0.12, 0.24, 0.09, 0.065],
+    [0.145, 0.3, 0.01, 0.01],
   ],
   headAt: [0.14, 0.27],
   headTilt: -0.7,
   head: [
+    [-0.07, 0.01, 0.01, 0.01],
     [-0.05, 0.01, 0.05, 0.045],
     [0.01, 0.01, 0.085, 0.065],
     [0.09, 0, 0.08, 0.06],
     [0.18, -0.01, 0.055, 0.045],
     [0.24, -0.015, 0.03, 0.028],
+    [0.255, -0.015, 0.003, 0.003],
   ],
+  eye: [0.06, 0.035, 0.056, 0.016],
+  ear: { at: [-0.03, 0.05, 0.06], height: 0.12, width: 0.03 },
   foreLeg: [0.28, 0.66, 0.09, 0.3, 0.28],
   hindLeg: [-0.36, 0.7, 0.09, 0.33, 0.33],
   foreGirth: [0.07, 0.036, 0.028, 0.022],
   hindGirth: [0.11, 0.042, 0.032, 0.024],
   hoofHeight: 0.09,
 };
+const GOAT_BONES = fourLeggedBones(GOAT_MEASURES);
+const GOAT_COLORS = { coat: '#8a7462', belly: '#d8c8b0', lowerLeg: '#5e5248', hoof: '#2a2018' };
+const GOAT_DARK = '#4e4036'; // the stripe along its back, and its tail
+const GOAT_HORN = '#3a3028'; // its horns and beard
 
-export class Goat extends FourLegged {
-  constructor() {
-    super(GOAT_MEASURES, { coat: GOAT_COAT, lowerLeg: '#5e5248', hoof: '#2a2018' });
-    const bodyParts = [
-      { shape: loft(GOAT_MEASURES.body, 12), color: GOAT_COAT },
-      // the dark stripe along the back, and the pale belly
-      {
-        shape: loft(
-          GOAT_MEASURES.body.map(([x, y, depth, width]) => [
-            x,
-            y + depth * 0.82,
-            depth * 0.25,
-            width * 0.4,
-          ]),
-          8,
-        ),
-        color: '#4e4036',
-      },
-      {
-        shape: new THREE.SphereGeometry(0.16, 10, 6),
-        color: '#d8c8b0',
-        at: [0, 0.62, 0],
-        size: [2.2, 0.55, 0.95],
-      },
-      {
-        shape: new THREE.ConeGeometry(0.04, 0.12, 6),
-        color: '#4e4036',
-        at: [-0.57, 0.8, 0],
-        turn: [0, 0, 2.3],
-      },
-    ];
-    this.body.add(paintedMesh(bake(bodyParts)));
-    this.neck.add(paintedMesh(bake([{ shape: loft(GOAT_MEASURES.neck, 10), color: GOAT_COAT }])));
-    this.head.add(paintedMesh(bake(goatHeadParts())));
-  }
+// a horn sweeps up from the brow and back over the neck, thinner toward its tip; measured from the joint of the head
+const HORN = [
+  [0.01, 0.06, 0.028, 0.022],
+  [-0.01, 0.18, 0.025, 0.02],
+  [-0.08, 0.28, 0.021, 0.016],
+  [-0.18, 0.33, 0.015, 0.012],
+  [-0.28, 0.31, 0.009, 0.008],
+  [-0.33, 0.27, 0.002, 0.002],
+];
+
+// the dark stripe along the back, which stands a little out of the body, and the short tail
+function goatMarkParts() {
+  const stripe = GOAT_MEASURES.body.map(([x, y, halfHeight, halfWidth]) => {
+    return [x, y + halfHeight * 0.4, halfHeight * 0.64, halfWidth * 0.4];
+  });
+  const tail = new THREE.ConeGeometry(0.04, 0.12, 6);
+  return [
+    { shape: tubeSheet(stripe, 24, 10), color: GOAT_DARK, bone: 'body', ink: false },
+    { shape: tail, color: GOAT_DARK, at: [-0.57, 0.8, 0], turn: [0, 0, 0.85], bone: 'body' },
+  ];
 }
 
 function goatHeadParts() {
   const parts = [
-    { shape: loft(GOAT_MEASURES.head, 8), color: GOAT_COAT },
+    { shape: tubeSheet(GOAT_MEASURES.head, 18, 12), color: GOAT_COLORS.coat },
+    ...eyeAndEarParts(GOAT_MEASURES, GOAT_COLORS),
     // the beard
     {
       shape: new THREE.ConeGeometry(0.025, 0.11, 5),
-      color: '#3a3028',
+      color: GOAT_HORN,
       at: [0.17, -0.09, 0],
       turn: [0, 0, Math.PI],
     },
   ];
   for (const side of [-1, 1]) {
     parts.push({
-      shape: new THREE.SphereGeometry(0.014, 6, 4),
-      color: '#140c08',
-      at: [0.06, 0.035, side * 0.055],
-    });
-    parts.push({
-      shape: new THREE.ConeGeometry(0.03, 0.12, 6),
-      color: GOAT_COAT,
-      at: [-0.03, 0.05, side * 0.08],
-      turn: [side * 1.2, 0, 0.9],
-      size: [1, 1, 0.5],
-    });
-    // a horn sweeping back over the neck: a ring of short pieces along a curve
-    const horn = [];
-    for (let i = 0; i <= 6; i++) {
-      const along = i / 6;
-      const angle = 0.6 + along * 2.1;
-      horn.push([
-        -0.02 - Math.cos(angle) * 0.2 + 0.05,
-        0.08 + Math.sin(angle) * 0.18,
-        0.026 * (1 - along * 0.8),
-        0.022 * (1 - along * 0.8),
-      ]);
-    }
-    const hornShape = loft(horn, 6);
-    parts.push({
-      shape: hornShape,
-      color: '#3a3028',
-      at: [0, 0, side * 0.045],
+      shape: tubeSheet(HORN, 14, 8),
+      color: GOAT_HORN,
+      at: [0, 0, side * 0.035],
       turn: [side * 0.15, 0, 0],
     });
   }
-  return parts;
+  const [headX, headY] = headPlace(GOAT_MEASURES);
+  return parts.map(part => {
+    const [x, y, z] = part.at || [0, 0, 0];
+    return { ...part, at: [headX + x, headY + y, z], bone: 'head' };
+  });
+}
+
+const goatShapes = keepShapes(
+  () => [...trunkParts(GOAT_MEASURES, GOAT_COLORS), ...goatMarkParts(), ...goatHeadParts()],
+  Object.keys(GOAT_BONES),
+);
+
+export class Goat extends FourLegged {
+  constructor() {
+    super(GOAT_MEASURES, GOAT_BONES, goatShapes());
+  }
 }
 
 /* ---------- the hare ----------

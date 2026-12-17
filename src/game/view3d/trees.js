@@ -4,10 +4,12 @@ import * as THREE from 'three';
 import { TAU, rng } from '../engine/core.js';
 import { toMetres } from './measure.js';
 import { LIGHT_STEPS } from './shapes.js';
+import { GraphicsQuality } from './graphicsQuality.js';
 import { isOpaqueColor, makeTreeKind } from './treeKinds.js';
 
 const GROUP_SIZE = 500; // map pixels: trees in the same square are drawn (or skipped) together
 const EDGE = 66; // map pixels: the belt of trees along the edge of every map is this wide
+const LIGHT_FAR_TREE_SHARE = 0.4; // light mode (a phone) plants this share of the trees beyond the map's edge
 const SNOW_LINE = 3.4; // metres above the water: higher up, the pines carry snow
 
 // the wood of the hunt: what grows where a region's entry in REGION_VIEWS does not say
@@ -120,7 +122,7 @@ function pickKind(land, tree, random) {
 // more trees on the hills past the edge of the map, thinner the farther out
 function scatterOutside(land, random) {
   const trees = [];
-  const tries = 2600 * (land.view.wooded ?? 1);
+  const tries = GraphicsQuality.amount(2600, LIGHT_FAR_TREE_SHARE) * (land.view.wooded ?? 1);
   for (let i = 0; i < tries; i++) {
     const x = land.left + random() * land.width;
     const y = land.top + random() * land.height;

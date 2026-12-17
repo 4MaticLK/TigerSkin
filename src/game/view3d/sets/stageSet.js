@@ -6,9 +6,12 @@
    up, always looks toward -z, and may turn up to 35 degrees to either side, so:
      - nothing taller than half a metre may stand between z = 1 and z = 11, unless it is off to the side (beyond
        x = -7 or 7);
-     - the place must carry on far enough to the sides to fill the picture when the camera turns. */
+     - the place must carry on far enough to the sides to fill the picture when the camera turns.
+   The camera of a duel goes right round the fighters, so a set where duels are fought has to look whole from every side
+   (tools/setround.js shows it), and says with giveRoom what they and the camera must keep clear of. */
 import * as THREE from 'three';
 import { H, rng } from '../../engine/core.js';
+import { GraphicsQuality } from '../graphicsQuality.js';
 import { Land, makeRiver } from '../land.js';
 import { Meadow } from '../meadow.js';
 import { toMetres } from '../measure.js';
@@ -16,6 +19,17 @@ import { PROP_MAKERS } from '../props/index.js';
 import { Puffs } from '../puffs.js';
 import { Sky } from '../sky.js';
 import { plantTrees } from '../trees.js';
+
+/* The room a duel has, in metres from the middle of the stage: where the two fighters may stand, and (camera) how far
+   out the camera may go, which swings right round them. This is how it is in open land; a closed place, or one with
+   something in the way, gives its own (StageSet.giveRoom). */
+export const OPEN_ROOM = {
+  left: -6.5,
+  right: 6.5,
+  back: -5,
+  front: 5,
+  camera: { left: -14, right: 14, back: -12, front: 14, top: 4 },
+};
 
 const SHADOW_REACH = 15; // metres around the middle of the stage
 const SHADOW_PICTURE = 2048;
@@ -33,9 +47,19 @@ export class StageSet {
     this.meadow = null;
     this.land = null;
     this.middle = new THREE.Vector3(0, 0, 0);
+    this.fightRoom = OPEN_ROOM;
   }
 
   /* ---------- for the makers ---------- */
+
+  // less room for a duel than in open land: the sides that differ from OPEN_ROOM
+  giveRoom({ camera = {}, ...fighters }) {
+    this.fightRoom = {
+      ...OPEN_ROOM,
+      ...fighters,
+      camera: { ...OPEN_ROOM.camera, ...camera },
+    };
+  }
 
   // put a model somewhere; turn is in radians around the upright axis. Its userData.update(time, dt, puffs) is called
   add(model, x = 0, y = 0, z = 0, turn = 0) {
@@ -104,7 +128,8 @@ export class StageSet {
     const light = new THREE.DirectionalLight(key.color, key.strength);
     light.position.set(...key.from);
     light.castShadow = true;
-    light.shadow.mapSize.set(SHADOW_PICTURE, SHADOW_PICTURE);
+    const shadowPicture = GraphicsQuality.shadowPicture(SHADOW_PICTURE);
+    light.shadow.mapSize.set(shadowPicture, shadowPicture);
     const view = light.shadow.camera;
     view.left = -SHADOW_REACH;
     view.right = SHADOW_REACH;

@@ -8,30 +8,64 @@ import { limb, loft, mixColor } from './shapes.js';
 
 const ball = (radius, across = 8, around = 6) => new THREE.SphereGeometry(radius, across, around);
 
+/* Strips of cloth wound round a forearm or a shin (look.wraps): a sleeve a little wider than the limb. rings are those
+   of limb(), and top is where the limb's joint is. */
+const TURN_OF_CLOTH = 0.034; // metres from one turn to the next
+function woundCloth(color, rings, top, weigh) {
+  return {
+    shape: limb(rings, 10),
+    color,
+    at: top,
+    weigh,
+    weave: {
+      kind: 'wraps',
+      color: mixColor(color, '#3a2416', 0.6),
+      place: (x, y, z) => [x * 4, y / TURN_OF_CLOTH + (z - top[2]) * 5],
+    },
+  };
+}
+
 /* ---------- arms ---------- */
+// a bare arm, strong in the shoulder and the forearm, as limb() takes it
+function bareArm(skin, wrist) {
+  const hollow = mixColor(skin, '#5a2a1a', 0.14);
+  return [
+    [-0.014, 0.018, 0.016, skin],
+    [-0.005, 0.042, 0.036, skin],
+    [0.018, 0.062, 0.055, skin],
+    [0.065, 0.068, 0.062, skin],
+    [0.12, 0.058, 0.053, hollow],
+    [0.18, 0.059, 0.053, skin],
+    [UPPER_ARM - 0.02, 0.046, 0.043, hollow],
+    [UPPER_ARM + 0.05, 0.051, 0.048, skin],
+    [UPPER_ARM + 0.11, 0.049, 0.046, skin],
+    [wrist - 0.04, 0.034, 0.031, skin],
+    [wrist - 0.004, 0.028, 0.026, skin],
+    [wrist + 0.01, 0.026, 0.022, skin],
+  ];
+}
+
 export function armParts(look, side, { isGripping = false } = {}) {
   const { cloth, trim, skin } = look;
   const clothDark = look.clothDark || mixColor(cloth, '#000000', 0.3);
   const name = sideName(side);
   const [x, y, z] = BIND['shoulder' + name];
   const wrist = UPPER_ARM + FOREARM;
-  const sleeve = limb(
-    [
-      [-0.014, 0.018, 0.016, cloth],
-      [-0.005, 0.04, 0.034, cloth],
-      [0.018, 0.057, 0.05, cloth],
-      [0.055, 0.062, 0.057, cloth],
-      [0.15, 0.056, 0.052, cloth],
-      [UPPER_ARM, 0.05, 0.047, mixColor(cloth, clothDark, 0.5)],
-      [UPPER_ARM + 0.12, 0.047, 0.045, cloth],
-      [wrist - 0.06, 0.041, 0.04, cloth],
-      [wrist - 0.045, 0.047, 0.046, trim],
-      [wrist - 0.008, 0.046, 0.045, trim],
-      [wrist - 0.004, 0.028, 0.026, skin],
-      [wrist + 0.01, 0.026, 0.022, skin],
-    ],
-    10,
-  );
+  const sleeved = [
+    [-0.014, 0.018, 0.016, cloth],
+    [-0.005, 0.04, 0.034, cloth],
+    [0.018, 0.057, 0.05, cloth],
+    [0.055, 0.062, 0.057, cloth],
+    [0.15, 0.056, 0.052, cloth],
+    [UPPER_ARM, 0.05, 0.047, mixColor(cloth, clothDark, 0.5)],
+    [UPPER_ARM + 0.12, 0.047, 0.045, cloth],
+    [wrist - 0.06, 0.041, 0.04, cloth],
+    [wrist - 0.045, 0.047, 0.046, trim],
+    [wrist - 0.008, 0.046, 0.045, trim],
+    [wrist - 0.004, 0.028, 0.026, skin],
+    [wrist + 0.01, 0.026, 0.022, skin],
+  ];
+  const sleeve = limb(look.bareArms ? bareArm(skin, wrist) : sleeved, look.bareArms ? 12 : 10);
   const elbowY = y - UPPER_ARM;
   const wristY = y - wrist;
   const bendsAtElbow = blendDown('elbow' + name, 'shoulder' + name, elbowY - 0.05, elbowY + 0.05);
@@ -45,6 +79,15 @@ export function armParts(look, side, { isGripping = false } = {}) {
       },
     },
   ];
+  if (look.bareArms && look.wraps) {
+    const wound = [
+      [UPPER_ARM + 0.07, 0.054, 0.051],
+      [UPPER_ARM + 0.12, 0.053, 0.05],
+      [wrist - 0.05, 0.041, 0.038],
+      [wrist - 0.006, 0.036, 0.033],
+    ];
+    parts.push(woundCloth(look.wraps, wound, [x, y, z], () => ({ ['elbow' + name]: 1 })));
+  }
   const hand = isGripping ? fistParts(skin, side) : openHandParts(skin, side);
   const palm = BIND['palm' + name];
   for (const part of hand) {
@@ -161,7 +204,21 @@ export function legParts(look, side) {
       weigh: blendDown('knee' + name, 'hip' + name, kneeY - 0.05, kneeY + 0.06),
     },
   ];
-  parts.push({ shape: bootFoot(boots), at: [x, y - THIGH - SHIN, z], bone: 'foot' + name });
+  if (look.wraps) {
+    const wound = [
+      [THIGH + 0.05, 0.068, 0.066],
+      [THIGH + 0.12, 0.066, 0.063],
+      [THIGH + SHIN * 0.5, 0.061, 0.057],
+      [THIGH + SHIN * 0.86, 0.049, 0.047],
+      [THIGH + SHIN - 0.01, 0.047, 0.045],
+    ];
+    parts.push(woundCloth(look.wraps, wound, [x, y, z], () => ({ ['knee' + name]: 1 })));
+  }
+  parts.push({
+    shape: look.wraps ? softShoe(boots) : bootFoot(boots),
+    at: [x, y - THIGH - SHIN, z],
+    bone: 'foot' + name,
+  });
   return parts;
 }
 
@@ -178,6 +235,23 @@ function bootFoot(boots) {
       [0.215, -0.03, 0.011, 0.013, boots],
       [0.232, -0.004, 0.006, 0.007, boots],
       [0.236, 0.012, 0.003, 0.003, boots],
+    ],
+    8,
+  );
+}
+
+// a plain shoe of soft hide, with no turned-up toe
+function softShoe(hide) {
+  const sole = mixColor(hide, '#000000', 0.45);
+  return loft(
+    [
+      [-0.055, -0.03, 0.038, 0.04, sole],
+      [-0.03, -0.035, 0.046, 0.044, hide],
+      [0.04, -0.045, 0.034, 0.047, hide],
+      [0.12, -0.053, 0.025, 0.043, hide],
+      [0.17, -0.056, 0.019, 0.033, hide],
+      [0.198, -0.06, 0.01, 0.016, hide],
+      [0.203, -0.061, 0.003, 0.004, hide],
     ],
     8,
   );
