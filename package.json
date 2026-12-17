@@ -12,7 +12,8 @@
     "format": "prettier --write .",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "check": "prettier --check . && eslint ."
+    "check": "prettier --check . && eslint .",
+    "test": "node tools/ci/playthrough.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

@@ -7,7 +7,9 @@
           await StoryRun.run(steps, pick, { carryOn: true }) after a run that ended a chapter plays on into the next one,
           the way the game does (ledger and health carried over). A run stops where a chapter ends.
    steps: a list of ['talk', npcId] | ['go', x, y] | ['near', npcId] (step up beside someone) | ['tick', seconds] (let the world run)
-   | ['wait'] run in order once the intro is done. */
+   | ['move', npcId, x, y] (put someone else there) | ['wait'] run in order once the intro is done.
+   { drawEvery: n } also draws a frame after every n updates, so errors in drawing are caught.
+   tools/ci/playthrough.mjs runs this file in headless Chrome with the routes in tools/ci/routes.js (npm test). */
 const StoryRun = (() => {
   const log = [];
   const errors = [];
@@ -43,6 +45,9 @@ const StoryRun = (() => {
     cardOpen(paras, bg);
   };
   let pick = 0;
+  // draw a frame after every this many updates (0: never), so a scene that breaks only when drawn is caught too
+  let drawEvery = 0;
+  let updates = 0;
   function settle(max = 20000) {
     for (let n = 0; n < max; n++) {
       try {
@@ -90,6 +95,8 @@ const StoryRun = (() => {
           }
         }
         update(1 / 30);
+        updates++;
+        if (drawEvery && updates % drawEvery === 0) Loop.render();
       } catch (e) {
         errors.push(String((e && e.stack) || e));
         return;
@@ -112,6 +119,7 @@ const StoryRun = (() => {
   }
   async function run(steps, p = 0, o = {}) {
     pick = p;
+    drawEvery = o.drawEvery || 0;
     log.length = 0;
     errors.length = 0;
     if (o.resume) {
@@ -172,6 +180,15 @@ const StoryRun = (() => {
         pl.y = n.y;
         pl.vx = pl.vy = 0;
         Story.checkTriggers();
+      } else if (s[0] === 'move') {
+        // put someone else on a spot, for games the player wins by moving others (Chapter 6's herd)
+        const npc = World.npc(s[1]);
+        if (!npc) {
+          errors.push('no npc ' + s[1]);
+          continue;
+        }
+        npc.x = s[2];
+        npc.y = s[3];
       } else if (s[0] === 'tick') {
         for (let k = 0; k < s[1] * 30 && !Script.active; k++) update(1 / 30);
       }

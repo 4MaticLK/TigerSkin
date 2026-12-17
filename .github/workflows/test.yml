@@ -1,0 +1,24 @@
+# Checks every push and pull request: the code style (npm run check), then the whole game played in headless Chrome
+# (npm test, tools/ci/playthrough.mjs). GitHub's Ubuntu machines come with Google Chrome installed, which the test uses.
+name: Test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
