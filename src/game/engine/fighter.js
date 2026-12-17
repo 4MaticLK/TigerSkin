@@ -274,6 +274,8 @@ export const LOOK = {
     blade: '#8a5a2b',
     wood: true,
   },
+  /* the bandits of the roads: a short rough tunic, bare forearms wound with rags, and a sheepskin with the wool out
+     (view3d/fleece.js) that makes them shaggy and broad at a glance; the field's bandits are made from this one */
   bandit: {
     cloth: '#8a6a44',
     clothDark: '#5e472d',
@@ -286,6 +288,10 @@ export const LOOK = {
     blade: '#bfc4c8',
     hat: 'scarf',
     mask: true,
+    coat: -0.25,
+    bareArms: true,
+    wraps: '#9a8a6a',
+    fleece: '#d6c6a0',
   },
   chief: {
     cloth: '#2b1d1d',

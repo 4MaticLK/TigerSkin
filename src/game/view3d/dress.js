@@ -7,6 +7,7 @@ import { capeParts, veilParts } from './drapes.js';
 import { armourParts } from './armour.js';
 import { embroideryParts } from './embroidery.js';
 import { faceParts } from './faces.js';
+import { fleeceParts } from './fleece.js';
 import { hatParts } from './hats.js';
 import { necklaceParts } from './jewels.js';
 import { armParts, legParts } from './limbs.js';
@@ -68,6 +69,7 @@ function dress(look, { riding, bow, armed }) {
     ...necklaceParts(look),
     ...embroideryParts(look),
     ...armourParts(look),
+    ...fleeceParts(look),
   ];
   if (!look.noSword) parts.push(...sabreParts(look, isDrawn));
   if (bow) parts.push(...bowParts());
