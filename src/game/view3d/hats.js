@@ -1,4 +1,4 @@
-/* What people wear on their heads (look.hat in LOOK: turban, panther, helm, cap, scarf, veil), and crowns, circlets,
+/* What people wear on their heads (look.hat in LOOK: turban, panther, helm, cap, kalpak, scarf, veil), and crowns, circlets,
    plumes and a lady's head-wrap; pearls across the brow are in jewels.js.
    Parts are measured from the middle of the head like faces.js and ride on the head bone; cloth that falls to the
    shoulders (a veil, the mail of a helm) is marked `hangs`, so it bends from the head to the chest. */
@@ -150,6 +150,35 @@ const HATS = {
         },
       },
       { shape: ball(0.013, 8, 6), color: dark, at: [-0.014, 0.177, 0] },
+    ];
+  },
+  /* the tall felt hat of the steppe riders, its tip bent back, over a turned-up brim of fur (look.capCol is the felt,
+     look.fur the brim) */
+  kalpak(look) {
+    const felt = look.capCol || '#e6dcc4';
+    const shade = mixColor(felt, '#5a4a3a', 0.25);
+    const fur = look.fur || '#5a3a22';
+    const crown = loft(
+      [
+        [-0.012, 0.05, 0.124, 0.122, shade],
+        [-0.016, 0.14, 0.108, 0.104, felt],
+        [-0.028, 0.23, 0.078, 0.074, felt],
+        [-0.048, 0.3, 0.042, 0.04, felt],
+        [-0.075, 0.335, 0.012, 0.012, shade],
+      ],
+      16,
+    );
+    return [
+      { shape: crown },
+      {
+        ...headBand(0.13, 0.032, 0.06, fur, 0.08),
+        size: [1, 1, 1.35],
+        weave: {
+          kind: 'strands',
+          color: mixColor(fur, '#c0a080', 0.35),
+          place: (x, y, z) => [Math.atan2(z, x) * 0.13, y],
+        },
+      },
     ];
   },
   // a cloth wound over the head and knotted at the back, its end hanging down
