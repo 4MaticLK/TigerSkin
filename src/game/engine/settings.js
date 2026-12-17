@@ -1,10 +1,11 @@
-/* The player's settings: difficulty, music, screen shake and text speed. They live in localStorage under their own
-   key, apart from the game save, so starting a new game keeps them. This file holds no drawing and imports nothing,
+/* The player's settings: difficulty, music, sound effects, screen shake and text speed. They live in localStorage
+   under their own key, apart from the game save, so starting a new game keeps them. This file holds no drawing and imports nothing,
    so any module can read a setting; the screen that changes them is settingsMenu.js.
 
    Other code reads settings like this:
      Settings.difficulty()            -1 (Story), 0 (Normal) or 1 (Hard); 0 is the game exactly as it was designed
      Settings.get('screenShake')      true or false
+     Settings.get('effectsVolume')    the sound effects' volume in percent, 0 to 100 in tens
      Settings.textCharsPerSecond()    how fast dialogue is typed out */
 
 const STORAGE_KEY = 'tigersSkin.settings';
@@ -28,6 +29,7 @@ export const TEXT_SPEEDS = [
 const DEFINITIONS = {
   difficulty: { default: 'normal', choices: DIFFICULTIES.map(difficulty => difficulty.key) },
   music: { default: true },
+  effectsVolume: { default: 70, choices: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100] },
   screenShake: { default: true },
   textSpeed: { default: 'normal', choices: TEXT_SPEEDS.map(speed => speed.key) },
 };
