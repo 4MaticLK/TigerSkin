@@ -1,5 +1,5 @@
-/* What people wear on their heads (look.hat in LOOK: turban, panther, helm, cap, scarf, veil), and crowns, circlets and
-   plumes; pearls across the brow are in jewels.js.
+/* What people wear on their heads (look.hat in LOOK: turban, panther, helm, cap, scarf, veil), and crowns, circlets,
+   plumes and a lady's head-wrap; pearls across the brow are in jewels.js.
    Parts are measured from the middle of the head like faces.js and ride on the head bone; cloth that falls to the
    shoulders (a veil, the mail of a helm) is marked `hangs`, so it bends from the head to the chest. */
 import * as THREE from 'three';
@@ -16,6 +16,7 @@ export function hatParts(look) {
   if (look.plume) parts.push(...plumeParts(look));
   if (look.crown) parts.push(...crownParts(look));
   if (look.circlet) parts.push(...circletParts(look));
+  if (look.headWrap) parts.push(...headWrapParts(look));
   if (look.pearls) parts.push(...frontletParts(look));
   return parts;
 }
@@ -243,5 +244,25 @@ function circletParts(look) {
       ink: false,
     },
     { shape: ball(0.006, 6, 4), color: '#f4ecd8', at: [front[0] + 0.002, front[1] - 0.022, 0] },
+  ];
+}
+
+/* A rich lady's head-dress (look.headWrap in LOOK, the colour of the cloth): a broad roll of silk wound twice round the
+   head over her veil, pinned with gold at the front. Patman's, "a lover of fine head-dresses". */
+function headWrapParts(look) {
+  const cloth = look.headWrap;
+  const fold = mixColor(cloth, '#6a3a44', 0.25);
+  const brooch = [0.135, 0.085, 0];
+  return [
+    headBand(0.126, 0.03, 0.07, cloth, 0.2, 0.03),
+    headBand(0.112, 0.03, 0.112, fold, -0.12, -0.04),
+    { shape: ball(0.07), color: cloth, at: [-0.02, 0.135, 0], size: [1.2, 0.55, 1.15] },
+    { shape: ball(0.016, 8, 6), color: GOLD, at: brooch, size: [0.6, 1.2, 1] },
+    {
+      shape: ball(0.009, 6, 4),
+      color: '#f4ecd8',
+      at: [brooch[0] + 0.006, brooch[1], 0],
+      ink: false,
+    },
   ];
 }

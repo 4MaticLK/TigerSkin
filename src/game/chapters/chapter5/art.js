@@ -38,18 +38,24 @@ Object.assign(LOOK, {
   ),
   avtandilMace: lookWithout({ ...LOOK.avtandilMerchant, mace: true }, 'noSword'), // the mace he takes up at 1087
   avtandilSpar: lookWithout({ ...LOOK.avtandilMerchant, wood: true, blade: '#8a5a2b' }, 'noSword'),
-  // "not young but brisk, dark in complexion, plump-faced; a lover of fine gowns and head-dresses" (1055)
+  /* "not young but brisk, dark in complexion, plump-faced; a lover of fine gowns and head-dresses" (1055). After the
+     player's sketches: a pale gold gown woven with paler flowers, a long string of pearls and a pearl girdle
+     (view3d/jewels.js), and a pink veil under a wound pink head-dress (view3d/hats.js). Nestan, who is also in gold and
+     rose, is told from her by her deep saffron, her long veil and braids and the pearls across her brow. */
   patman: {
-    cloth: '#2f6a6a',
-    clothDark: '#1f4a4a',
-    trim: '#e3b85a',
-    leg: '#5a2a4a',
-    legDark: '#3e1c33',
+    cloth: '#d9bd78',
+    clothDark: '#a68a4c',
+    trim: '#f2e6c4',
+    embroidery: '#f4e6b8',
+    leg: '#a68a4c',
+    legDark: '#7a6434',
     skin: '#b07850',
     hair: '#1a100a',
     dress: true,
     hat: 'veil',
-    veil: '#e8a85a',
+    veil: '#e7a7b4',
+    headWrap: '#d27f95',
+    longPearls: '#f4ecd8',
     noSword: true,
   },
   // her husband, the chief of the merchants, "lean and ill-favoured" (1183)

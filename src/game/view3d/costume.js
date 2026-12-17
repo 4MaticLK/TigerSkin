@@ -30,7 +30,8 @@ function clothOf(look) {
   if (look.spots) return { kind: 'rosettes', color: look.spots };
   if (look.mail) return { kind: 'mail', color: dark };
   if (look.quilt) return { kind: 'quilt', color: dark };
-  const isRich = look.crown || look.coat >= 0.85 || (look.dress && look.longHair);
+  const isRich =
+    look.crown || look.coat >= 0.85 || (look.dress && (look.longHair || look.embroidery));
   if (isRich) return { kind: 'brocade', color: mixColor(look.cloth, look.trim, 0.62) };
   return null;
 }
