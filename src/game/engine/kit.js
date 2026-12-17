@@ -1033,6 +1033,52 @@ export const KitUI = {
     );
     this.picking = null;
   },
+  // one slot of the gear screen: its name, what is in it, and what that adds (or "Locked" until enough scrolls)
+  renderGearSlot(row, i, heroKit) {
+    const y = 150 + i * 70;
+    const id = heroKit.gear[row.slot];
+    const item = ITEMS[id];
+    if (i === this.sel) {
+      ctx.fillStyle = C.sel;
+      ctx.beginPath();
+      ctx.roundRect(430, y, 380, 64, 10);
+      ctx.fill();
+    }
+    text(SLOT_NAME[row.slot], 448, y + 18, 15, C.gold, 'left', true);
+    if (row.locked) {
+      text('Locked', 448, y + 44, 21, C.dim, 'left', true);
+      const scrollsNeeded = CHARM_AT[+row.slot.slice(5) - 1];
+      text(`${scrollsNeeded} scrolls of verses`, 790, y + 44, 15, C.dim, 'right', true);
+      return;
+    }
+    const label = item ? item.name + this.grade(id) : '(none)';
+    text(label, 448, y + 44, 21, item ? C.body : C.dim, 'left', true);
+    if (item) {
+      const stats = statLine(Kit.itemStats(id, heroKit.up[id] || 0), 2);
+      text(stats, 790, y + 18, 14, C.dim, 'right', true, '', false);
+    }
+  },
+  // while one slot is being changed: the list of things that could go in it
+  renderGearChoices(heroKit) {
+    const list = this.choices(this.picking);
+    text(`Choose: ${SLOT_NAME[this.picking]}`, 448, 132, 17, C.gold, 'left', true);
+    this.renderList(list, GEAR_TOP, this.pickSel, (id, y) => {
+      const item = ITEMS[id];
+      const worn = (heroKit.gear[this.picking] || null) === id;
+      text(item ? item.name + this.grade(id) : '(no charm)', 448, y, 19, C.body, 'left', true);
+      if (worn) text('worn', 812, y, 15, C.gold, 'right', true);
+    });
+  },
+  // the words about the chosen thing, under the stats
+  renderGearDescription(heroKit, rows) {
+    if (this.picking) {
+      const id = this.choices(this.picking)[this.pickSel];
+      if (id) this.describe(ITEMS[id].desc, 850, 470);
+      return;
+    }
+    const item = ITEMS[heroKit.gear[rows[this.sel].slot]];
+    if (item && !rows[this.sel].locked) this.describe(item.desc, 850, 470);
+  },
   renderGear() {
     const name = Kit.heroName();
     const heroKit = Kit.of();
@@ -1048,75 +1094,13 @@ export const KitUI = {
     }
     this.figure(name, tryOn, 110, 150, 290, 420);
     // the slots, or the things that could go in one
-    if (!this.picking) {
-      rows.forEach((row, i) => {
-        const y = 150 + i * 70;
-        const id = heroKit.gear[row.slot];
-        const item = ITEMS[id];
-        if (i === this.sel) {
-          ctx.fillStyle = C.sel;
-          ctx.beginPath();
-          ctx.roundRect(430, y, 380, 64, 10);
-          ctx.fill();
-        }
-        text(SLOT_NAME[row.slot], 448, y + 18, 15, C.gold, 'left', true);
-        if (row.locked) {
-          text('Locked', 448, y + 44, 21, C.dim, 'left', true);
-          text(
-            `${CHARM_AT[+row.slot.slice(5) - 1]} scrolls of verses`,
-            790,
-            y + 44,
-            15,
-            C.dim,
-            'right',
-            true,
-          );
-          return;
-        }
-        text(
-          item ? item.name + this.grade(id) : '(none)',
-          448,
-          y + 44,
-          21,
-          item ? C.body : C.dim,
-          'left',
-          true,
-        );
-        if (item) {
-          text(
-            statLine(Kit.itemStats(id, heroKit.up[id] || 0), 2),
-            790,
-            y + 18,
-            14,
-            C.dim,
-            'right',
-            true,
-            '',
-            false,
-          );
-        }
-      });
-    } else {
-      const list = this.choices(this.picking);
-      text(`Choose: ${SLOT_NAME[this.picking]}`, 448, 132, 17, C.gold, 'left', true);
-      this.renderList(list, GEAR_TOP, this.pickSel, (id, y) => {
-        const item = ITEMS[id];
-        const worn = (heroKit.gear[this.picking] || null) === id;
-        text(item ? item.name + this.grade(id) : '(no charm)', 448, y, 19, C.body, 'left', true);
-        if (worn) text('worn', 812, y, 15, C.gold, 'right', true);
-      });
-    }
+    if (this.picking) this.renderGearChoices(heroKit);
+    else rows.forEach((row, i) => this.renderGearSlot(row, i, heroKit));
     // what it all adds up to, and what changes
     const now = Kit.stats(name);
     const then = tryOn ? Kit.stats(name, tryOn) : null;
     this.statsPanel(now, then, 850, 150);
-    if (this.picking) {
-      const id = this.choices(this.picking)[this.pickSel];
-      if (id) this.describe(ITEMS[id].desc, 850, 470);
-    } else {
-      const item = ITEMS[heroKit.gear[rows[this.sel].slot]];
-      if (item && !rows[this.sel].locked) this.describe(item.desc, 850, 470);
-    }
+    this.renderGearDescription(heroKit, rows);
     this.goodsLine(heroKit, 110, 606);
     text(
       hintLine(
@@ -1321,81 +1305,93 @@ export const KitUI = {
     this.say(hintLine(`${what}? Press Enter again.`));
     return false;
   },
-  act(row, clicked) {
+  // the empty charm slot a new charm would go into, or undefined when they are all full
+  freeCharmSlot(heroKit) {
+    return SLOTS.slice(3, 3 + Kit.charmSlots()).find(slot => !heroKit.gear[slot]);
+  },
+  // Buy page, on something already owned: put it on
+  wearOwned(itemId, heroKit) {
+    const item = ITEMS[itemId];
+    const slot = item.kind === 'charm' ? null : item.kind;
+    if (slot && heroKit.gear[slot] !== itemId) {
+      Kit.equip(slot, itemId);
+      sfx('select');
+      this.say(`You put on the ${item.name.toLowerCase()}.`);
+    } else {
+      this.say(
+        item.kind === 'charm'
+          ? 'You have it already. Wear charms from the gear screen (I).'
+          : 'You are wearing it.',
+      );
+    }
+  },
+  // the gold is already paid: take one of a good, or the gear, and put the gear on if there is room
+  receivePurchase(row, heroKit) {
+    if (row.good) {
+      heroKit.goods[row.good] = (heroKit.goods[row.good] || 0) + 1;
+      this.say(`Bought 1 ${GOODS[row.good].name.toLowerCase().replace(/s$/, '')}.`);
+      return;
+    }
+    const item = ITEMS[row.id];
+    Kit.give(row.id);
+    if (item.kind !== 'charm') {
+      Kit.equip(item.kind, row.id);
+      this.say(`Bought the ${item.name.toLowerCase()}, and put it on.`);
+      return;
+    }
+    const free = this.freeCharmSlot(heroKit);
+    if (free) {
+      Kit.equip(free, row.id);
+      this.say(`Bought the ${item.name.toLowerCase()}, and put it on.`);
+    } else {
+      this.say(
+        `Bought the ${item.name.toLowerCase()}. Your charm slots are full: change charms on the gear screen (I).`,
+      );
+    }
+  },
+  // the Buy page: wear what is owned, or pay (after a second press for gear)
+  actBuy(row, sure) {
     const heroKit = Kit.of();
-    const page = this.pages()[this.page];
-    const sure = what => clicked || this.confirm(row, page, what);
-    if (page === 'Buy') {
-      if (row.id && Kit.owns(row.id)) {
-        const item = ITEMS[row.id];
-        const slot = item.kind === 'charm' ? null : item.kind;
-        if (slot && heroKit.gear[slot] !== row.id) {
-          Kit.equip(slot, row.id);
-          sfx('select');
-          this.say(`You put on the ${item.name.toLowerCase()}.`);
-        } else {
-          this.say(
-            item.kind === 'charm'
-              ? 'You have it already. Wear charms from the gear screen (I).'
-              : 'You are wearing it.',
-          );
-        }
-        return;
-      }
-      if (heroKit.gold < row.price) {
-        sfx('ui');
-        this.say('You cannot afford it.');
-        return;
-      }
-      if (row.id && !sure(`Buy the ${ITEMS[row.id].name.toLowerCase()} for ${row.price} gold`)) {
-        return;
-      }
-      heroKit.gold -= row.price;
-      sfx('coin');
-      if (row.good) {
-        heroKit.goods[row.good] = (heroKit.goods[row.good] || 0) + 1;
-        this.say(`Bought 1 ${GOODS[row.good].name.toLowerCase().replace(/s$/, '')}.`);
-      } else {
-        const item = ITEMS[row.id];
-        Kit.give(row.id);
-        if (item.kind !== 'charm') {
-          Kit.equip(item.kind, row.id);
-          this.say(`Bought the ${item.name.toLowerCase()}, and put it on.`);
-        } else {
-          const free = SLOTS.slice(3, 3 + Kit.charmSlots()).find(s => !heroKit.gear[s]);
-          if (free) {
-            Kit.equip(free, row.id);
-            this.say(`Bought the ${item.name.toLowerCase()}, and put it on.`);
-          } else {
-            this.say(
-              `Bought the ${item.name.toLowerCase()}. Your charm slots are full: change charms on the gear screen (I).`,
-            );
-          }
-        }
-      }
-      Story.save();
+    if (row.id && Kit.owns(row.id)) {
+      this.wearOwned(row.id, heroKit);
       return;
     }
-    if (page === 'Sell') {
-      if (row.id && !sure(`Sell the ${ITEMS[row.id].name.toLowerCase()} for ${row.price} gold`)) {
-        return;
-      }
-      sfx('coin');
-      heroKit.gold += row.price;
-      if (row.good) {
-        heroKit.goods[row.good]--;
-        this.say(
-          `Sold 1 ${GOODS[row.good].name.toLowerCase().replace(/s$/, '')} for ${row.price} gold.`,
-        );
-      } else {
-        heroKit.owned = heroKit.owned.filter(x => x !== row.id);
-        delete heroKit.up[row.id];
-        this.say(`Sold the ${ITEMS[row.id].name.toLowerCase()} for ${row.price} gold.`);
-      }
-      Story.save();
+    if (heroKit.gold < row.price) {
+      sfx('ui');
+      this.say('You cannot afford it.');
       return;
     }
-    // the smith
+    if (row.id && !sure(`Buy the ${ITEMS[row.id].name.toLowerCase()} for ${row.price} gold`)) {
+      return;
+    }
+    heroKit.gold -= row.price;
+    sfx('coin');
+    this.receivePurchase(row, heroKit);
+    Story.save();
+  },
+  // the Sell page: one good, or a piece of gear, for its price
+  actSell(row, sure) {
+    const heroKit = Kit.of();
+    if (row.id && !sure(`Sell the ${ITEMS[row.id].name.toLowerCase()} for ${row.price} gold`)) {
+      return;
+    }
+    sfx('coin');
+    heroKit.gold += row.price;
+    if (row.good) {
+      heroKit.goods[row.good]--;
+      this.say(
+        `Sold 1 ${GOODS[row.good].name.toLowerCase().replace(/s$/, '')} for ${row.price} gold.`,
+      );
+    } else {
+      heroKit.owned = heroKit.owned.filter(owned => owned !== row.id);
+      delete heroKit.up[row.id];
+      this.say(`Sold the ${ITEMS[row.id].name.toLowerCase()} for ${row.price} gold.`);
+    }
+    Story.save();
+  },
+  // the Smith page: pay the cost and raise the gear one grade
+  actSmith(row, sure) {
+    const heroKit = Kit.of();
     const upgrade = row.up;
     if (!upgrade) {
       this.say('It cannot be made any better.');
@@ -1407,22 +1403,135 @@ export const KitUI = {
       sfx('ui');
       return;
     }
-    if (
-      !sure(
-        `Have the ${ITEMS[upgrade.id].name.replace(/^(Your own |The )/, '').toLowerCase()} made better`,
-      )
-    ) {
-      return;
-    }
+    const gearName = ITEMS[upgrade.id].name.replace(/^(Your own |The )/, '').toLowerCase();
+    if (!sure(`Have the ${gearName} made better`)) return;
     Kit.pay(upgrade.cost);
     heroKit.up[upgrade.id] = upgrade.lvl + 1;
     sfx('hit');
     sfx('win');
     Kit.refreshLook();
     Story.save();
-    this.say(
-      `The ${ITEMS[upgrade.id].name.replace(/^(Your own |The )/, '').toLowerCase()} is better for it: grade ${['', 'I', 'II'][upgrade.lvl + 1]}.`,
+    this.say(`The ${gearName} is better for it: grade ${['', 'I', 'II'][upgrade.lvl + 1]}.`);
+  },
+  act(row, clicked) {
+    const page = this.pages()[this.page];
+    const sure = what => clicked || this.confirm(row, page, what);
+    if (page === 'Buy') this.actBuy(row, sure);
+    else if (page === 'Sell') this.actSell(row, sure);
+    else this.actSmith(row, sure);
+  },
+  // the page tabs along the top of the shop (Buy, Sell, Smith)
+  renderShopTabs(pages) {
+    pages.forEach((pageName, i) => {
+      const x = 430 + i * 130;
+      const on = i === this.page;
+      ctx.fillStyle = on ? 'rgba(217,164,65,0.3)' : 'rgba(255,255,255,0.05)';
+      ctx.beginPath();
+      ctx.roundRect(x, 108, 120, 36, 10);
+      ctx.fill();
+      text(pageName, x + 60, 126, 19, on ? C.head : C.dim, 'center', true, on ? '600' : '');
+    });
+  },
+  // one line of the smith's list: the gear worn in a slot, and what the next grade costs
+  renderSmithRow(row, y, heroKit) {
+    const id = heroKit.gear[row.slot];
+    const item = ITEMS[id];
+    text(
+      `${SLOT_NAME[row.slot]}: ${item ? item.name : '(none)'}${this.grade(id)}`,
+      448,
+      y,
+      18,
+      C.body,
+      'left',
+      true,
     );
+    text(
+      row.up ? `→ grade ${['', 'I', 'II'][row.up.lvl + 1]}` : 'finest',
+      812,
+      y,
+      16,
+      row.up ? (Kit.canAfford(row.up.cost) ? C.gold : C.bad) : C.dim,
+      'right',
+      true,
+    );
+  },
+  // one line of the Buy or Sell list: the name on the left, the price (or worn / owned) on the right
+  renderTradeRow(row, y, page, heroKit) {
+    const label = row.good
+      ? `${GOODS[row.good].name}${row.n ? `  ×${row.n}` : ''}`
+      : ITEMS[row.id].name;
+    text(label, 448, y, 19, C.body, 'left', true);
+    const owned = page === 'Buy' && row.id && Kit.owns(row.id);
+    if (owned) {
+      const worn =
+        heroKit.gear[ITEMS[row.id].kind] === row.id || Object.values(heroKit.gear).includes(row.id);
+      text(worn ? 'worn' : 'owned', 812, y, 16, C.gold, 'right', true);
+    } else {
+      const color = page === 'Buy' && heroKit.gold < row.price ? C.bad : C.head;
+      text(`${row.price} gold`, 812, y, 17, color, 'right', true);
+    }
+  },
+  // the stats the hero would have if the smith raised this gear one grade (put back as it was afterwards)
+  statsAfterUpgrade(name, heroKit, upgrade) {
+    const was = heroKit.up[upgrade.id];
+    heroKit.up[upgrade.id] = upgrade.lvl + 1;
+    const after = Kit.stats(name);
+    if (was) heroKit.up[upgrade.id] = was;
+    else delete heroKit.up[upgrade.id];
+    return after;
+  },
+  // right-hand side on the Smith page: what the next grade costs and what it would change
+  renderSmithDetail(row, name, heroKit, x) {
+    const upgrade = row.up;
+    if (!upgrade) {
+      this.describe('It is as good as any smith can make it.', x, 170);
+      return;
+    }
+    text(`To grade ${['', 'I', 'II'][upgrade.lvl + 1]}:`, x, 170, 18, C.gold, 'left', true);
+    const need = [
+      `${upgrade.cost.gold} gold`,
+      ...Object.entries(upgrade.cost.goods).map(
+        ([good, count]) =>
+          `${count} ${GOODS[good].name.toLowerCase()} (you have ${heroKit.goods[good] || 0})`,
+      ),
+    ];
+    need.forEach((line, i) => text(line, x, 200 + i * 26, 17, C.body, 'left', true, '', false));
+    text(
+      statLine(upgrade.cost.stats, 3),
+      x,
+      210 + need.length * 26,
+      17,
+      C.good,
+      'left',
+      true,
+      '',
+      false,
+    );
+    this.statsPanel(Kit.stats(name), this.statsAfterUpgrade(name, heroKit, upgrade), x, 300);
+  },
+  // right-hand side on the Buy and Sell pages: what the good or the gear is, and what buying it would change
+  renderTradeDetail(row, page, name, heroKit, x) {
+    if (row.good) {
+      this.describe(GOODS[row.good].desc, x, 170);
+      return;
+    }
+    const item = ITEMS[row.id];
+    text(
+      statLine(Kit.itemStats(row.id, Kit.level(row.id)), 3),
+      x,
+      166,
+      17,
+      C.good,
+      'left',
+      true,
+      '',
+      false,
+    );
+    this.describe(item.desc, x, 196);
+    if (page !== 'Buy') return;
+    const slot = item.kind === 'charm' ? this.freeCharmSlot(heroKit) || null : item.kind;
+    if (slot) this.statsPanel(Kit.stats(name), Kit.stats(name, { [slot]: row.id }), x, 300);
+    else text('Your charm slots are full.', x, 320, 17, C.dim, 'left', true);
   },
   renderShop() {
     const shop = this.shop;
@@ -1434,156 +1543,31 @@ export const KitUI = {
     text(shop.who, 110, 84, 32, C.head, 'left', true, '600');
     text(`${name} trades`, 112, 118, 18, '#cdbb9c', 'left', true);
     this.purse(heroKit);
-    pages.forEach((p, i) => {
-      const x = 430 + i * 130;
-      const on = i === this.page;
-      ctx.fillStyle = on ? 'rgba(217,164,65,0.3)' : 'rgba(255,255,255,0.05)';
-      ctx.beginPath();
-      ctx.roundRect(x, 108, 120, 36, 10);
-      ctx.fill();
-      text(p, x + 60, 126, 19, on ? C.head : C.dim, 'center', true, on ? '600' : '');
-    });
+    this.renderShopTabs(pages);
     // what is chosen, worn by the figure if it is gear for the body
-    const cur = rows[Math.min(this.sel, rows.length - 1)];
+    const chosen = rows[Math.min(this.sel, rows.length - 1)];
     let tryOn = null;
-    if (cur && cur.id && page === 'Buy' && ITEMS[cur.id].kind !== 'charm') {
-      tryOn = { [ITEMS[cur.id].kind]: cur.id };
+    if (chosen && chosen.id && page === 'Buy' && ITEMS[chosen.id].kind !== 'charm') {
+      tryOn = { [ITEMS[chosen.id].kind]: chosen.id };
     }
     this.figure(name, tryOn, 110, 160, 290, 400);
     if (!rows.length) {
-      text(
-        page === 'Sell' ? 'You have nothing he wants: what you wear stays on you.' : 'Nothing.',
-        448,
-        200,
-        19,
-        C.dim,
-        'left',
-        true,
-      );
+      const empty =
+        page === 'Sell' ? 'You have nothing he wants: what you wear stays on you.' : 'Nothing.';
+      text(empty, 448, 200, 19, C.dim, 'left', true);
     }
     const selected = Math.min(this.sel, Math.max(0, rows.length - 1));
     this.renderList(rows, SHOP_TOP, selected, (row, y) => {
-      if (page === 'Smith') {
-        const id = heroKit.gear[row.slot];
-        const item = ITEMS[id];
-        text(
-          `${SLOT_NAME[row.slot]}: ${item ? item.name : '(none)'}${this.grade(id)}`,
-          448,
-          y,
-          18,
-          C.body,
-          'left',
-          true,
-        );
-        text(
-          row.up ? `→ grade ${['', 'I', 'II'][row.up.lvl + 1]}` : 'finest',
-          812,
-          y,
-          16,
-          row.up ? (Kit.canAfford(row.up.cost) ? C.gold : C.bad) : C.dim,
-          'right',
-          true,
-        );
-        return;
-      }
-      const label = row.good
-        ? `${GOODS[row.good].name}${row.n ? `  ×${row.n}` : ''}`
-        : ITEMS[row.id].name;
-      text(label, 448, y, 19, C.body, 'left', true);
-      const owned = page === 'Buy' && row.id && Kit.owns(row.id);
-      if (owned) {
-        text(
-          heroKit.gear[ITEMS[row.id].kind] === row.id ||
-            Object.values(heroKit.gear).includes(row.id)
-            ? 'worn'
-            : 'owned',
-          812,
-          y,
-          16,
-          C.gold,
-          'right',
-          true,
-        );
-      } else {
-        text(
-          `${row.price} gold`,
-          812,
-          y,
-          17,
-          page === 'Buy' && heroKit.gold < row.price ? C.bad : C.head,
-          'right',
-          true,
-        );
-      }
+      if (page === 'Smith') this.renderSmithRow(row, y, heroKit);
+      else this.renderTradeRow(row, y, page, heroKit);
     });
-    // the right-hand side: what it is, and what it would change
-    const x = 860;
-    if (cur && page === 'Smith') {
-      const upgrade = cur.up;
-      if (!upgrade) {
-        this.describe('It is as good as any smith can make it.', x, 170);
-      } else {
-        text(`To grade ${['', 'I', 'II'][upgrade.lvl + 1]}:`, x, 170, 18, C.gold, 'left', true);
-        const need = [
-          `${upgrade.cost.gold} gold`,
-          ...Object.entries(upgrade.cost.goods).map(
-            ([g, n]) => `${n} ${GOODS[g].name.toLowerCase()} (you have ${heroKit.goods[g] || 0})`,
-          ),
-        ];
-        need.forEach((l, i) => text(l, x, 200 + i * 26, 17, C.body, 'left', true, '', false));
-        text(
-          statLine(upgrade.cost.stats, 3),
-          x,
-          210 + need.length * 26,
-          17,
-          C.good,
-          'left',
-          true,
-          '',
-          false,
-        );
-        const now = Kit.stats(name);
-        const was = heroKit.up[upgrade.id];
-        heroKit.up[upgrade.id] = upgrade.lvl + 1;
-        const then = Kit.stats(name);
-        if (was) heroKit.up[upgrade.id] = was;
-        else delete heroKit.up[upgrade.id];
-        this.statsPanel(now, then, x, 300);
-      }
-    } else if (cur) {
-      if (cur.good) {
-        this.describe(GOODS[cur.good].desc, x, 170);
-      } else {
-        const item = ITEMS[cur.id];
-        text(
-          statLine(Kit.itemStats(cur.id, Kit.level(cur.id)), 3),
-          x,
-          166,
-          17,
-          C.good,
-          'left',
-          true,
-          '',
-          false,
-        );
-        this.describe(item.desc, x, 196);
-        if (page === 'Buy') {
-          const slot =
-            item.kind === 'charm'
-              ? SLOTS.slice(3, 3 + Kit.charmSlots()).find(s => !heroKit.gear[s]) || null
-              : item.kind;
-          if (slot) this.statsPanel(Kit.stats(name), Kit.stats(name, { [slot]: cur.id }), x, 300);
-          else text('Your charm slots are full.', x, 320, 17, C.dim, 'left', true);
-        }
-      }
-    }
+    if (chosen && page === 'Smith') this.renderSmithDetail(chosen, name, heroKit, 860);
+    else if (chosen) this.renderTradeDetail(chosen, page, name, heroKit, 860);
     this.goodsLine(heroKit, 110, 606);
+    const enterAction =
+      page === 'Buy' ? 'buy (or wear)' : page === 'Sell' ? 'sell one' : 'pay the smith';
     text(
-      hintLine(
-        'A / D  page      W / S  choose      Enter  ' +
-          (page === 'Buy' ? 'buy (or wear)' : page === 'Sell' ? 'sell one' : 'pay the smith') +
-          '      Esc  leave',
-      ),
+      hintLine(`A / D  page      W / S  choose      Enter  ${enterAction}      Esc  leave`),
       W / 2,
       656,
       16,
