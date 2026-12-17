@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:share": "vite build --config vite.share.config.js && node tools/makeShare.mjs",
     "preview": "vite preview",
     "format": "prettier --write .",
     "lint": "eslint .",
@@ -25,6 +26,7 @@
     "globals": "^17.15.0",
     "playwright-core": "^1.66.0",
     "prettier": "^3.10.2",
-    "vite": "^8.4.2"
+    "vite": "^8.4.2",
+    "vite-plugin-singlefile": "^2.3.4"
   }
 }
