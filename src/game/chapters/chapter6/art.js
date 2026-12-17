@@ -80,7 +80,8 @@ Object.assign(LOOK, {
     noSword: true,
     horse: '#5a3a22',
   },
-  // the Kajis: men, not demons (1223), banded together; dark iron and oxblood, faces half covered
+  /* the Kajis: men, not demons (1223), banded together; dark iron and oxblood, faces half covered. Their armour is of
+     blackened plates laced with red (view3d/armour.js), and their helms of dark iron */
   kajiGuard: {
     cloth: '#3a3236',
     clothDark: '#241e22',
@@ -96,6 +97,8 @@ Object.assign(LOOK, {
     mask: true,
     blade: '#b8bcc0',
     horse: '#2a2226',
+    lamellar: { plates: '#46444a', lacing: '#8a2a22' },
+    helmCol: '#55545a',
   },
   kajiGuard2: {
     cloth: '#5a2a26',
@@ -111,6 +114,8 @@ Object.assign(LOOK, {
     hat: 'helm',
     beard: true,
     blade: '#b8bcc0',
+    lamellar: { plates: '#46444a', lacing: '#8a2a22' },
+    helmCol: '#55545a',
   },
   kajiKnight: {
     cloth: '#4a4a52',
@@ -127,6 +132,8 @@ Object.assign(LOOK, {
     hat: 'helm',
     moustache: true,
     blade: '#c8ccd0',
+    lamellar: { plates: '#3a383e', lacing: '#c8a040' },
+    helmCol: '#4a494f',
   },
   kajiGateCaptain: {
     cloth: '#2a2a30',
@@ -144,6 +151,8 @@ Object.assign(LOOK, {
     plume: '#7a2a22',
     beard: true,
     blade: '#d8dde2',
+    lamellar: { plates: '#3a383e', lacing: '#c8a040' },
+    helmCol: '#4a494f',
   },
   kajiPassageCaptain: {
     cloth: '#1e1a1e',
@@ -161,6 +170,8 @@ Object.assign(LOOK, {
     plume: '#d9a441',
     beard: true,
     blade: '#e0e4e8',
+    lamellar: { plates: '#3a383e', lacing: '#c8a040' },
+    helmCol: '#4a494f',
   },
 });
 // with his helmet raised: his hair, thrown back, became him well
