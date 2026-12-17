@@ -2,11 +2,12 @@
    player moves between rows with the arrows or W / S, changes a row with Enter, Space, the sideways arrows or A / D,
    and goes back with Esc. The settings themselves are kept by settings.js. */
 import { Music, W, click, ctx, hintLine, inBox, panel, pressed, sfx, text } from './core.js';
+import { refreshEffectsLevel } from './sfx.js';
 import { DIFFICULTIES, Settings, TEXT_SPEEDS } from './settings.js';
 
-const PANEL = { x: 290, y: 120, w: 700, h: 480 };
-const FIRST_ROW_Y = 262; // pixels from the top of the screen to the middle of the first row
-const ROW_HEIGHT = 64;
+const PANEL = { x: 290, y: 110, w: 700, h: 500 };
+const FIRST_ROW_Y = 246; // pixels from the top of the screen to the middle of the first row
+const ROW_HEIGHT = 56;
 const ROW_LEFT = 340; // the highlight behind the chosen row runs from here
 const ROW_WIDTH = 600;
 const LABEL_X = 370;
@@ -36,6 +37,15 @@ const ROWS = [
     valueText: () => onOff(Music.on),
     hint: () => 'The M key does this too',
     change: () => Music.toggle(), // Music keeps the setting itself, and mutes the sound
+  },
+  {
+    label: 'Sound effects',
+    valueText: () => `${Settings.get('effectsVolume')}%`,
+    hint: () => 'How loud blades, hooves and footsteps are. M silences all sound',
+    change: step => {
+      Settings.cycle('effectsVolume', step);
+      refreshEffectsLevel();
+    },
   },
   {
     label: 'Screen shake',
@@ -85,14 +95,14 @@ export const SettingsMenu = {
   },
   render() {
     panel(PANEL.x, PANEL.y, PANEL.w, PANEL.h, 0.93);
-    text('Settings', W / 2, 176, 42, '#f6e2b0', 'center', true, '600');
+    text('Settings', W / 2, 168, 42, '#f6e2b0', 'center', true, '600');
     ROWS.forEach((row, index) => this.drawRow(row, index));
     const chosen = ROWS[this.selected];
-    text(chosen.hint(), W / 2, 530, 19, FAINT, 'center', true, '', false);
+    text(chosen.hint(), W / 2, 540, 19, FAINT, 'center', true, '', false);
     text(
       hintLine('Up / Down  choose     Enter or Left / Right  change     Esc  back'),
       W / 2,
-      570,
+      580,
       17,
       GOLD,
       'center',

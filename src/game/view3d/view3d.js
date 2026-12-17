@@ -2,7 +2,7 @@
    scenes, paths and saves) is the same as for the top-down map, and World in world.js still runs it. When the browser
    has no WebGL, or the region has no entry in REGION_VIEWS, the painted top-down map is used instead. */
 import * as THREE from 'three';
-import { H, W, clamp, pressed, sfx } from '../engine/core.js';
+import { Footsteps, H, W, clamp, pressed, sfx } from '../engine/core.js';
 import { Field } from '../engine/field.js';
 import { Script } from '../engine/script.js';
 import { Dialog } from '../engine/ui.js';
@@ -293,6 +293,7 @@ class RegionStage {
       const steps = control ? readSteps(down) : STAND_STILL;
       const isInTheWay = (x, y, radius) => isBlocked(x, y, radius, true); // he climbs over fallen trees
       updateWalk(this.walk, player, steps, this.view.looking, isInTheWay, this.footScale, dt);
+      Footsteps.follow(this.figures.get(player)?.model.phase * 2, steps.creep); // two steps a stride (paces.js)
       this.ride.speed = 0;
       this.tellVelocity(player, this.walk.speed);
       return;
@@ -302,7 +303,9 @@ class RegionStage {
     updateRide(this.ride, player, reins, this.land, isBlocked, dt);
     player.moving = Math.abs(this.ride.speed) > 0.3;
     this.tellVelocity(player, this.ride.speed);
-    if (this.ride.isSpurred) sfx('swish');
+    if (this.ride.isSpurred) sfx('snort');
+    if (this.ride.leap === 0) sfx('leap'); // it left the ground this frame (leaping.js)
+    if (this.ride.landed.length === 4) sfx('landing'); // all four hooves come down at once only after a leap
     for (const leg of this.ride.landed) this.landHoof(player, this.ride, leg);
   }
 
@@ -317,7 +320,7 @@ class RegionStage {
   landHoof(horse, ride, leg) {
     const { speed, depth } = ride;
     const pace = clamp(speed / GALLOP, 0, 1);
-    sfx('hoof');
+    sfx('hoof', { pace, depth });
     const isFore = leg % 2 === 1;
     const along = isFore ? 0.7 : -0.6;
     const aside = leg < 2 ? -0.16 : 0.16;

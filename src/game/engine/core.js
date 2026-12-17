@@ -1,6 +1,7 @@
 /* Shared basics: canvas, maths, input, sound, music, text and panel helpers. */
 import { tr } from './lang.js';
 import { Settings } from './settings.js';
+import { connectEffects, refreshEffectsLevel } from './sfx.js';
 
 export const W = 1280;
 export const H = 720;
@@ -169,25 +170,24 @@ export function inBox(point, x, y, w, h) {
   return !!point && point.x >= x && point.x <= x + w && point.y >= y && point.y <= y + h;
 }
 
-/* ---------- sound (synthesised, no files) ---------- */
+/* ---------- sound (synthesised, no files) ----------
+   The sound wakes on the first key or click (browsers allow it no sooner). The music below goes through musicGain,
+   the effects through their own volume in sfx.js; both into masterGain. */
+export { Footsteps, sfx } from './sfx.js';
 export let audioCtx = null;
-export let noiseBuffer = null;
 export let masterGain = null;
 export let musicGain = null;
 export function audio() {
   if (!audioCtx) {
     try {
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      const n = audioCtx.sampleRate;
-      noiseBuffer = audioCtx.createBuffer(1, n, n);
-      const samples = noiseBuffer.getChannelData(0);
-      for (let i = 0; i < n; i++) samples[i] = Math.random() * 2 - 1;
       masterGain = audioCtx.createGain();
       masterGain.gain.value = 0.5;
       masterGain.connect(audioCtx.destination);
       musicGain = audioCtx.createGain();
       musicGain.gain.value = Music.on ? 0.8 : 0; // 0.8 is music's share of the volume, 0 is muted
       musicGain.connect(masterGain);
+      connectEffects();
     } catch {
       audioCtx = null;
     }
@@ -200,23 +200,6 @@ export function envelope(gain, t, attack, peak, decay) {
   gain.gain.exponentialRampToValueAtTime(peak, t + attack);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
 }
-export function noise(t, dur, type, freq, resonance, peak, endFreq, dest) {
-  const source = audioCtx.createBufferSource();
-  source.buffer = noiseBuffer;
-  const filter = audioCtx.createBiquadFilter();
-  filter.type = type;
-  filter.frequency.setValueAtTime(freq, t);
-  if (endFreq) filter.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
-  filter.Q.value = resonance;
-  const gain = audioCtx.createGain();
-  envelope(gain, t, 0.005, peak, dur);
-  source
-    .connect(filter)
-    .connect(gain)
-    .connect(dest || masterGain);
-  source.start(t);
-  source.stop(t + dur + 0.05);
-}
 export function tone(t, freq, dur, type, peak, endFreq, dest) {
   const osc = audioCtx.createOscillator();
   osc.type = type;
@@ -227,86 +210,6 @@ export function tone(t, freq, dur, type, peak, endFreq, dest) {
   osc.connect(gain).connect(dest || masterGain);
   osc.start(t);
   osc.stop(t + dur + 0.05);
-}
-export function sfx(sound) {
-  if (!audioCtx || audioCtx.state !== 'running') return;
-  const t = audioCtx.currentTime;
-  switch (sound) {
-    case 'swish':
-      noise(t, 0.16, 'bandpass', 600, 1.2, 0.3, 2600);
-      break;
-    case 'clang':
-      [1180, 1760, 2630, 3410].forEach((freq, i) =>
-        tone(t, freq, 0.35 - i * 0.05, 'triangle', 0.12 / (i + 1)),
-      );
-      noise(t, 0.05, 'highpass', 3000, 0.7, 0.25);
-      break;
-    case 'parry':
-      [1400, 2100, 3150, 4200].forEach((freq, i) =>
-        tone(t, freq, 0.9 - i * 0.12, 'sine', 0.16 / (i + 1)),
-      );
-      noise(t, 0.08, 'highpass', 2500, 0.7, 0.35);
-      tone(t, 90, 0.3, 'sine', 0.25, 45);
-      break;
-    case 'hit':
-      tone(t, 140, 0.22, 'sine', 0.45, 50);
-      noise(t, 0.12, 'lowpass', 900, 0.8, 0.4);
-      break;
-    case 'block':
-      [700, 1050].forEach((freq, i) => tone(t, freq, 0.18, 'triangle', 0.1 / (i + 1)));
-      noise(t, 0.05, 'bandpass', 1800, 1, 0.2);
-      break;
-    case 'wood':
-      tone(t, 320, 0.12, 'triangle', 0.25, 200);
-      noise(t, 0.06, 'bandpass', 900, 2, 0.3);
-      break;
-    case 'glint':
-      tone(t, 2600, 0.12, 'sine', 0.06, 3400);
-      break;
-    case 'warn':
-      tone(t, 180, 0.4, 'sawtooth', 0.06, 110);
-      tone(t, 1900, 0.18, 'sine', 0.05, 1500);
-      break;
-    case 'dodge':
-      noise(t, 0.14, 'lowpass', 600, 0.7, 0.22, 200);
-      break;
-    case 'break':
-      tone(t, 220, 0.5, 'triangle', 0.2, 80);
-      noise(t, 0.3, 'bandpass', 400, 0.6, 0.3, 120);
-      break;
-    case 'win':
-      [392, 494, 587, 784].forEach((freq, i) => tone(t + i * 0.13, freq, 0.7, 'triangle', 0.12));
-      break;
-    case 'lose':
-      [392, 330, 262].forEach((freq, i) => tone(t + i * 0.22, freq, 0.8, 'triangle', 0.12));
-      break;
-    case 'ui':
-      tone(t, 880, 0.08, 'sine', 0.07);
-      break;
-    case 'select':
-      tone(t, 660, 0.09, 'triangle', 0.08);
-      break;
-    case 'page':
-      noise(t, 0.07, 'highpass', 2200, 0.5, 0.07);
-      break;
-    case 'hoof':
-      noise(t, 0.05, 'lowpass', 360 + Math.random() * 80, 1, 0.16);
-      break;
-    case 'whistle': // two fingers: up, then long and down
-      tone(t, 1500, 0.2, 'sine', 0.09, 2300);
-      tone(t + 0.24, 2350, 0.5, 'sine', 0.1, 1350);
-      break;
-    case 'oath':
-      [523, 659, 784, 1047].forEach((freq, i) => tone(t + i * 0.1, freq, 1.4, 'sine', 0.07));
-      break;
-    case 'wrong':
-      tone(t, 240, 0.25, 'triangle', 0.1, 180);
-      break;
-    case 'coin':
-      [2100, 2800].forEach((freq, i) => tone(t + i * 0.07, freq, 0.22, 'triangle', 0.06));
-      tone(t + 0.14, 3300, 0.3, 'sine', 0.04);
-      break;
-  }
 }
 
 /* ---------- generative music: a drone and plucked notes in a mode ---------- */
@@ -342,6 +245,7 @@ export const Music = {
     this.on = !this.on;
     Settings.set('music', this.on);
     if (musicGain) musicGain.gain.value = this.on ? 0.8 : 0;
+    refreshEffectsLevel(); // M silences the effects too
   },
   update(dt) {
     if (!audioCtx || audioCtx.state !== 'running' || !this.mood) return;

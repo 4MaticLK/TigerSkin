@@ -255,6 +255,7 @@ export const Duel = (() => {
       setState(foe, 'kneel');
       push(foe, 0);
       slowmo(0.6);
+      sfx('fall');
       sfx('win');
       floatText(overHead(foe), curFight.spar ? 'He yields' : 'Defeated', '#f6e2b0', 38);
     }
@@ -471,6 +472,7 @@ export const Duel = (() => {
   function playerDown(player) {
     setState(player, 'down');
     push(player, 0);
+    sfx('fall');
     sfx('lose');
     slowmo(0.5);
   }

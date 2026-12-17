@@ -304,7 +304,7 @@ export function makeArchery(opts) {
       who,
       a: angle,
     });
-    sfx('swish');
+    sfx('bowstring');
   }
   // where to aim to meet a beast moving straight (good enough for the rival, who never misses by much)
   function lead(from, b) {
@@ -392,7 +392,7 @@ export function makeArchery(opts) {
         b.dead = true;
         b.vy = -160;
         a.gone = true;
-        sfx('hit');
+        sfx('arrowHit');
         if (a.who === 'you') {
           game.hits++;
           floatText(b.x, b.y - 40, opts.hitWord || 'A clean shot!', '#ffe2a0');

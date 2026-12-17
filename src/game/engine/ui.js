@@ -18,6 +18,7 @@ import {
   text,
   wrap,
 } from './core.js';
+import { fadeEffects } from './sfx.js';
 import { animate, drawFighter, makeFighter } from './fighter.js';
 import { Settings } from './settings.js';
 import { SettingsMenu } from './settingsMenu.js';
@@ -589,6 +590,7 @@ export const Fade = {
   update(dt) {
     if (this.a < this.target) this.a = Math.min(this.target, this.a + dt * this.speed);
     else if (this.a > this.target) this.a = Math.max(this.target, this.a - dt * this.speed);
+    fadeEffects(this.a); // no sound effects under a black screen
   },
   render() {
     if (this.a > 0) {

@@ -13,6 +13,7 @@ import {
   pressed,
   rng,
   sfx,
+  Footsteps,
   star,
   text,
 } from './core.js';
@@ -1624,9 +1625,10 @@ export const World = {
       while (da < -Math.PI) da += TAU;
       player.ang += da * Math.min(1, dt * 9);
       player.gait += dt * curSpeed * 0.055;
+      if (!player.mounted) Footsteps.follow(player.gait / Math.PI, down['shift']); // a step each half swing
       this.hoofT -= dt;
       if (this.hoofT <= 0 && player.mounted) {
-        sfx('hoof');
+        sfx('hoof', { pace: gallop ? 1 : 0.5 });
         this.hoofT = gallop ? 0.13 : 0.24;
       }
     }
